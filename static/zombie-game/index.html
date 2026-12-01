@@ -57,15 +57,12 @@
   body.film .panel, body.film .hint, body.film .tip { display: none !important; }
   /* fliken Zombiespel (#zombiespel): bara en startmeny, ingen panel */
   body.zombieonly .panel, body.zombieonly .hint { display: none !important; }
-  #zmenu { display: none; position: fixed; inset: 0; z-index: 5; align-items: center; justify-content: center; background: rgba(23,34,59,.35); }
-  #zmenu .box { background: rgba(255,253,248,.97); border: 1px solid var(--line); border-radius: 12px; padding: 22px 26px; width: min(420px, 92vw); box-shadow: 0 10px 40px rgba(23,34,59,.3); text-align: center; }
-  #zmenu h2 { font: 600 24px Georgia, serif; margin: 0 0 4px; }
-  #zmenu p { color: var(--muted); margin: 0 0 16px; font-size: 12px; }
-  #zmenu .big { display: grid; gap: 8px; }
-  #zmenu .big button { font: 600 16px -apple-system, sans-serif; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
-  #zmenu .big button.main { background: #8e1f1f; color: #fff; border-color: #8e1f1f; }
-  #zmenu .big button:hover { border-color: var(--gold); }
-  body.zombieonly.showmenu #zmenu { display: flex; }
+  #houseSettings, #zmenu { display:none; }
+  body.zombieonly #houseSettings { display:block; position:fixed; z-index:6; top:12px; left:12px; padding:8px 14px; }
+  body.zombieonly #zmenu:not([hidden]) { display:block; position:fixed; z-index:5; left:12px; top:53px; width:min(270px,calc(100vw - 24px)); max-height:calc(100% - 65px); overflow:auto; background:var(--card); padding:15px; border:1px solid var(--line); border-radius:8px; }
+  #zmenu h2 { font-size:17px; margin:0 0 8px; } #zmenu h3 { font-size:13px; margin:14px 0 4px; }
+  #zPlay { margin-top:14px; } body.zombieonly #leaveView { left:auto; right:12px; }
+  body.zombieonly #gameStats { top:55px; }
   body.film #leaveFilm, body.film .filmtitle { display: block; }
   body.film .caption { max-width: min(900px, calc(100% - 60px)); font-size: 17px; }
   .hint { position: fixed; right: 12px; bottom: 10px; color: var(--muted); font-size: 11px; z-index: 2; }
@@ -162,10 +159,13 @@
 </dialog>
 <dialog id="gameOver"><h2>Spelet är slut</h2><p id="gameResult"></p><button class="btn" id="again">Spela igen</button> <button class="btn" id="leaveGame">Till huset</button></dialog>
 <div class="tip" id="tip"></div>
-<div id="zmenu"><div class="box">
-  <h2>Danmarks bygdegård</h2><p>Musen styr, WASD går, Esc pausar.</p>
-  <div class="big"><button class="main" id="zPlay">Zombiespel</button><button id="zFly">Spectate – flyg fritt</button><button id="zWalk">Gå runt i lokalen</button></div>
-</div></div>
+<button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Inställningar</button>
+<section id="zmenu" aria-label="Inställningar" hidden>
+  <h2>Utforska huset</h2>
+  <div class="row"><button id="zWalk" class="btn">Gå runt</button><button id="zFly" class="btn">Flyg</button><button id="zOverview" class="btn">Översikt</button></div>
+  <h3>Visa i modellen</h3><div id="houseLayers"></div>
+  <button id="zPlay" class="btn">Starta zombiespel</button>
+</section>
 <div class="caption" id="caption"></div>
 <div class="filmtitle" id="filmtitle"></div>
 <div class="hud" id="hud"></div>
@@ -2162,13 +2162,34 @@ if (document.body.classList.contains("zombieonly")) {
   $("teamStop").onclick = () => { stopRoomTeam(); refreshRoutes(); panel.close(); };
   $("teamClose").onclick = () => panel.close();
   panel.onclose = () => { if (flying) captureMouse(); };
-  $("zPlay").onclick = () => $("zombie").click();
-  $("zFly").onclick = () => $("fly").click();
-  $("zWalk").onclick = () => $("walk").click();
-  setInterval(() => {   // menyn visas när man inte spelar, flyger eller går (t.ex. efter Esc eller när spelet är slut)
-    const show = !flying && !game.active && !$("gameOver").open;
-    document.body.classList.toggle("showmenu", show);
-  }, 250);
+  const settings = $("houseSettings"), menu = $("zmenu");
+  function toggleSettings(open) {
+    menu.hidden = !open;
+    settings.setAttribute("aria-expanded", String(open));
+    if (open && flying) releaseMouse();
+  }
+  settings.onclick = () => toggleSettings(menu.hidden);
+  for (const [key, id] of Object.entries(KEYS)) {
+    const source = $(id), label = document.createElement("label"), input = document.createElement("input");
+    input.type = "checkbox"; label.className = "check";
+    label.append(input, source.parentElement.textContent.trim());
+    $("houseLayers").append(label);
+    input.checked = !!state[key];
+    input.onchange = () => {
+      source.checked = input.checked; source.dispatchEvent(new Event("change"));
+      if (walking) refreshRoutes();
+    };
+    settings.addEventListener("click", () => { input.checked = !!state[key]; });
+  }
+  for (const [button, action] of [["zWalk","walk"],["zFly","fly"],["zPlay","zombie"],["zOverview",null]]) {
+    $(button).onclick = () => {
+      toggleSettings(false);
+      if (flying) stopFlight();
+      if (action) $(action).click(); else goView("Sydväst");
+    };
+  }
+  canvas.addEventListener("pointerdown", () => toggleSettings(false), true);
+
 }
 $("fly").onclick = () => startFirstPerson(false);
 $("walk").onclick = () => startFirstPerson(true);
@@ -2596,7 +2617,7 @@ renderer.setAnimationLoop(() => {
     if(anim.time===1){swingingDoors.delete(door);if(walking) {buildWalkGrid();if(game.active) game.rebuild();}}
     invalidate(true);
   }
-  if(game.active && !$("teamPanel").open) {game.update(dt);invalidate();}
+  if(game.active && $("zmenu").hidden && !$("teamPanel").open) {game.update(dt);invalidate();}
   if (tween) {
     tween.t = Math.min(1, tween.t + dt / 1.3); const k = 1 - Math.pow(1 - tween.t, 3);
     camera.position.lerpVectors(tween.from.pos, tween.to.pos, k); controls.target.lerpVectors(tween.from.target, tween.to.target, k);
