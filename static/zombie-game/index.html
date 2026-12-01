@@ -59,7 +59,7 @@
   body.zombieonly .panel, body.zombieonly .hint { display: none !important; }
   #houseSettings, #zmenu { display:none; }
   body.zombieonly #houseSettings { display:block; position:fixed; z-index:6; top:12px; left:12px; padding:8px 14px; }
-  body.zombieonly #zmenu:not([hidden]) { display:block; position:fixed; z-index:5; left:12px; top:53px; width:min(270px,calc(100vw - 24px)); max-height:calc(100% - 65px); overflow:auto; background:var(--card); padding:15px; border:1px solid var(--line); border-radius:8px; }
+  body.zombieonly #zmenu:not([hidden]) { display:block; position:fixed; z-index:5; left:12px; top:53px; width:min(310px,calc(100vw - 24px)); max-height:calc(100% - 65px); overflow:auto; background:var(--card); padding:15px; border:1px solid var(--line); border-radius:8px; }
   #zmenu h2 { font-size:17px; margin:0 0 8px; } #zmenu h3 { font-size:13px; margin:14px 0 4px; }
   #zPlay { margin-top:14px; } body.zombieonly #leaveView { left:auto; right:12px; }
   body.zombieonly #gameStats { top:55px; }
@@ -71,7 +71,14 @@
   #reticle { position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:22px monospace;text-shadow:0 1px 3px #17223b; }
   body.zombieonly.film #houseSettings { display:none; }
   body.zombieonly.film #leaveFilm { opacity:1; }
-  #teamFilm { margin-top:5px; }
+  #zmenu details { border-top:1px solid var(--line); padding:3px 0; }
+  #zmenu summary { cursor:pointer; padding:9px 2px; font-size:14px; font-weight:600; }
+  #zmenu details[open] { padding-bottom:12px; }
+  #zmenu .actionList { display:grid; gap:5px; }
+  #zmenu .actionList button { text-align:left; padding:7px 9px; }
+  #activeTeam:not([hidden]) { display:grid; gap:5px; margin:8px 0; }
+  #zmenu .check { padding:3px 0; }
+
   #teamPanel label { display:grid; gap:3px; margin:7px 0; }
   #gameOver { border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:22px; }
   .err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--muted); }
@@ -152,24 +159,27 @@
 <div class="tip" id="tip"></div>
 <button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Inställningar</button>
 <section id="zmenu" aria-label="Inställningar" hidden>
-  <h2>Utforska huset</h2>
-  <div class="row"><button id="zWalk" class="btn">Gå runt</button><button id="zFly" class="btn">Flyg</button><button id="zOverview" class="btn">Översikt</button><button id="zGround" class="btn">Busshållplats och kyrka</button></div>
-  <section id="teamPanel"><h3>Teamaktiviteter</h3>
-  <label>Team<select id="teamChoice">
-    <option value="heavy">Heavy lifters</option><option value="liquid">Team Liquid</option>
-    <option value="solid">Team Solid</option><option value="plasma">Team Plasma</option>
-  </select></label>
-  <button class="btn" id="teamPlay">Spela som valt team</button>
-  <button class="btn" id="teamFilm">Spela upp instruktionsfilm</button>
-  <label>Visa animation<select id="teamMode"></select></label>
-  <p id="teamStatus" role="status"></p>
-  <button class="btn" id="teamStart">Starta</button>
-  <button class="btn" id="teamStop">Stoppa</button>
-  </section>
-  <h3>Fler instruktionsfilmer</h3>
-  <div class="row"><button id="tourFilm" class="btn">Vägen till lokalen</button><button id="coffeeFilm" class="btn">Kaffe och te</button></div>
-  <h3>Visa i modellen</h3><div id="houseLayers"></div>
-  <button id="zPlay" class="btn">Starta zombiespel</button>
+  <h2>Vad vill du göra?</h2>
+  <div id="activeTeam" hidden><span id="teamStatus" role="status"></span> <button class="btn" id="teamStop">Avsluta</button></div>
+  <details name="houseMenu"><summary>Spela ett teamuppdrag</summary>
+    <div class="actionList" id="missionChoices"></div>
+  </details>
+  <details name="houseMenu"><summary>Se en instruktionsfilm</summary>
+    <div class="actionList" id="filmChoices"></div>
+  </details>
+  <details name="houseMenu" id="teamPanel"><summary>Visa ett team i huset</summary>
+    <label>Team<select id="teamChoice">
+      <option value="heavy">Heavy lifters</option><option value="liquid">Team Liquid</option>
+      <option value="solid">Team Solid</option><option value="plasma">Team Plasma</option>
+    </select></label>
+    <label>Aktivitet<select id="teamMode"></select></label>
+    <button class="btn" id="teamStart">Visa aktiviteten</button>
+  </details>
+  <details name="houseMenu"><summary>Utforska huset och tomten</summary>
+    <div class="actionList"><button id="zWalk" class="btn">Gå runt i huset</button><button id="zFly" class="btn">Flyg fritt</button><button id="zOverview" class="btn">Visa huset utifrån</button><button id="zGround" class="btn">Visa busshållplatsen och kyrkan</button></div>
+  </details>
+  <details name="houseMenu"><summary>Visa eller dölj delar av huset</summary><div id="houseLayers"></div></details>
+  <button id="zPlay" class="btn">Spela zombiespelet</button>
 </section>
 <div class="caption" id="caption"></div>
 <div class="filmtitle" id="filmtitle"></div>
@@ -2599,9 +2609,11 @@ if (document.body.classList.contains("zombieonly")) {
         || [...mode.options].find(o => !o.disabled);
       if (preferred) mode.value = preferred.value;
     }
-    const needsTables = ["solid", "liquid"].includes(choice.value);
-    $("teamPlay").disabled = needsTables && !LAYOUTS[state.layout].make().some(t => !t.bare);
-    $("teamPlay").title = $("teamPlay").disabled ? "Uppdraget kräver bord i salen" : "";
+    const hasTables = LAYOUTS[state.layout].make().some(t => !t.bare);
+    for (const button of $("missionChoices").children) {
+      button.disabled = !hasTables && ["solid", "liquid"].includes(button.value);
+      button.title = button.disabled ? "Uppdraget kräver bord i salen" : "";
+    }
     $("teamStart").disabled = !mode.selectedOptions.length || mode.selectedOptions[0].disabled;
   }
   function refreshRoutes() {
@@ -2613,20 +2625,33 @@ if (document.body.classList.contains("zombieonly")) {
     if (roomTeam) choice.value = roomTeam.team;
     listModes();
     if (roomTeam) mode.value = roomTeam.mode;
-    $("teamStatus").textContent = mission ? "Du spelar som " + choice.selectedOptions[0].text : roomTeam ? "Vald aktivitet: " + mode.selectedOptions[0].text : "Inget team är aktivt.";
-    $("teamStop").disabled = !roomTeam;
+    $("teamStatus").textContent = mission ? "Du spelar som " + choice.selectedOptions[0].text : roomTeam ? "Visas i huset: " + mode.selectedOptions[0].text : "Inget team är aktivt.";
+    $("activeTeam").hidden = !roomTeam;
+    $("teamStop").textContent = mission ? "Avsluta uppdraget" : "Avsluta aktiviteten";
   }
-  board.userData.open = () => { toggleSettings(true); choice.focus(); };
+  board.userData.open = () => { toggleSettings(true); $("teamPanel").open = true; choice.focus(); };
   function showInstruction(key) {
     if (flying) stopFlight(); else stopRoomTeam();
     toggleSettings(false);
     playCine(key, { systemVoice: true });
   }
-  $("teamFilm").onclick = () => showInstruction(choice.value);
-  $("tourFilm").onclick = () => showInstruction("rundtur");
-  $("coffeeFilm").onclick = () => showInstruction("kaffe");
-  $("teamPlay").onclick = () => {
-    const team = choice.value;
+  const tasks = { heavy: "Flytta stolar", liquid: "Bär ut kaffe", solid: "Servera tallrikar", plasma: "Duka fram i köket" };
+  function addAction(list, text, action) {
+    const button = document.createElement("button");
+    button.className = "btn"; button.textContent = text; button.onclick = action;
+    $(list).append(button);
+    return button;
+  }
+  for (const option of choice.options) {
+    const team = option.value;
+    addAction("missionChoices", tasks[team] + " · " + option.text, () => playTeam(team)).value = team;
+    addAction("filmChoices", option.text, () => showInstruction(team));
+  }
+  addAction("filmChoices", "Vägen till lokalen", () => showInstruction("rundtur"));
+  addAction("filmChoices", "Kaffe och te", () => showInstruction("kaffe"));
+  function playTeam(team) {
+    choice.value = team;
+    listModes();
     if (flying) stopFlight(); else stopRoomTeam();
     roomTeam = { team, mode: mode.value, stage: $("stage").value, speed: $("speed").value };
     setStage(({ solid: "E", liquid: "F", heavy: "F", plasma: "B" })[team]);
@@ -2636,7 +2661,7 @@ if (document.body.classList.contains("zombieonly")) {
     mission = teamMission({ THREE, scene, camera, team, tables: LAYOUTS[state.layout].make(),
       makeProp: FILM.makeProp, hud: $("missionHud"), onStage: setStage });
     invalidate(true);
-  };
+  }
   $("teamStart").onclick = () => {
     if (mission) stopRoomTeam();
     const baseline = roomTeam || { stage: $("stage").value, speed: $("speed").value };
