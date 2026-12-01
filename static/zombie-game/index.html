@@ -137,6 +137,7 @@
   <div class="row" id="views"></div>
   <p class="note">Rummen (salen, scenen, hallen, köket, WC och trappan) har mått från planritningen, och köket och hallen är samma modell som i fliken 3D köket. Ytterväggar, tak, övervåningen, entréns indelning, bakingången, möbelrummets flygel och uthuset är uppskattade från fotona och flygbilden. Räkna med flera decimeters fel där.</p>
 </div>
+<output id="missionHud" hidden style="position:fixed;bottom:36px;left:50%;transform:translateX(-50%);z-index:4;background:#183737;color:white;padding:8px 14px;border-radius:6px;pointer-events:none;text-align:center"></output>
 <div id="gameHud" hidden><b id="gameStats"></b><div id="reticle">+</div></div>
 <dialog id="cameraPhoto" style="max-width:92vw;border:0;border-radius:8px;padding:12px">
   <img alt="Bild från 3D-kameran" style="display:block;max-width:86vw;max-height:70vh;margin-bottom:10px">
@@ -155,7 +156,8 @@
     <option value="heavy">Heavy lifters</option><option value="liquid">Team Liquid</option>
     <option value="solid">Team Solid</option><option value="plasma">Team Plasma</option>
   </select></label>
-  <label>Aktivitet<select id="teamMode"></select></label>
+  <button class="btn" id="teamPlay">Spela som valt team</button>
+  <label>Visa animation<select id="teamMode"></select></label>
   <p id="teamStatus" role="status"></p>
   <button class="btn" id="teamStart">Starta</button>
   <button class="btn" id="teamStop">Stoppa</button>
@@ -176,11 +178,12 @@ import { Reflector } from "three/addons/Reflector.js";
 import { OrbitControls } from "three/addons/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/BufferGeometryUtils.js";
+import { teamMission } from "./teamuppdrag.js";
 import { makeTourGround } from "./film-omgivning.js";
 import { zombieGame } from "./hus-zombie.js";
 import { buildKitchen, hallEntrance } from "./kok-modell.js";   // köket, hallen, WC och trappkorridoren (samma som i 3D köket)
 import { kitchenStages } from "./kok-stadier.js";               // stadierna A–G i köket och hallen (samma som i 3D köket)
-import { salInstructions } from "./hus-instruktioner.js";
+import { salInstructions } from "./hus-instruktioner.js?team=1";
 
 // Koordinater i meter, samma som i 3D salen: x = 0 vid salens västra vägg (entrésidan) → österut (parkeringen),
 // z = 0 vid väggen bakom scenen → söderut (vaktmästarbostadens gavel vid z = 21,1). y = upp, golvet på y = 0.
@@ -1876,7 +1879,7 @@ for (const k of Object.keys(VIEWS)) { const b = document.createElement("button")
 // ---------- Köksstadierna (samma som i 3D köket) och instruktionsfilmerna
 const stageDrawn = () => { applyClip(KS.altGroup); KS.altGroup.traverse(o => { if (o.isSprite) o.material.depthTest = true; }); };   // etiketterna skyms av väggarna, som husets övriga
 const KS = kitchenStages(THREE, K, kg, { onRedraw: () => { stageDrawn(); invalidate(true); } });
-let roomTeam = null;
+let roomTeam = null, mission = null;
 function setStage(key) {
   $("stage").value = key || "";
   $("stageinfo").innerHTML = key ? KS.ALTS[key].cap : "";
@@ -2061,6 +2064,7 @@ function flightHint() {
   hint.textContent = walking ? look + " · WASD spring · mellanslag hoppa · håll Shift för att gå · E öppna/stäng dörr · Esc visar muspekaren" : look + " · WASD flyg · mellanslag upp · C/Ctrl ner · Shift snabbare · E öppna/stäng dörr · P kopiera bild · Esc visar muspekaren";
 }
 function stopRoomTeam() {
+  mission?.stop(); mission = null;
   if (!roomTeam) return;
   const { stage, speed } = roomTeam;
   roomTeam = null;
@@ -2133,6 +2137,9 @@ if (document.body.classList.contains("zombieonly")) {
         || [...mode.options].find(o => !o.disabled);
       if (preferred) mode.value = preferred.value;
     }
+    const needsTables = ["solid", "liquid"].includes(choice.value);
+    $("teamPlay").disabled = needsTables && !LAYOUTS[state.layout].make().some(t => !t.bare);
+    $("teamPlay").title = $("teamPlay").disabled ? "Uppdraget kräver bord i salen" : "";
     $("teamStart").disabled = !mode.selectedOptions.length || mode.selectedOptions[0].disabled;
   }
   function refreshRoutes() {
@@ -2144,11 +2151,24 @@ if (document.body.classList.contains("zombieonly")) {
     if (roomTeam) choice.value = roomTeam.team;
     listModes();
     if (roomTeam) mode.value = roomTeam.mode;
-    $("teamStatus").textContent = roomTeam ? "Vald aktivitet: " + mode.selectedOptions[0].text : "Inget team är aktivt.";
+    $("teamStatus").textContent = mission ? "Du spelar som " + choice.selectedOptions[0].text : roomTeam ? "Vald aktivitet: " + mode.selectedOptions[0].text : "Inget team är aktivt.";
     $("teamStop").disabled = !roomTeam;
   }
   board.userData.open = () => { toggleSettings(true); choice.focus(); };
+  $("teamPlay").onclick = () => {
+    const team = choice.value;
+    if (flying) stopFlight(); else stopRoomTeam();
+    roomTeam = { team, mode: mode.value, stage: $("stage").value, speed: $("speed").value };
+    setStage(({ solid: "E", liquid: "F", heavy: "F", plasma: "B" })[team]);
+    openDoors();
+    toggleSettings(false);
+    startFirstPerson(true);
+    mission = teamMission({ THREE, scene, camera, team, tables: LAYOUTS[state.layout].make(),
+      makeProp: FILM.makeProp, hud: $("missionHud"), onStage: setStage });
+    invalidate(true);
+  };
   $("teamStart").onclick = () => {
+    if (mission) stopRoomTeam();
     const baseline = roomTeam || { stage: $("stage").value, speed: $("speed").value };
     roomTeam = { stage: baseline.stage, speed: baseline.speed, team: choice.value, mode: mode.value };
     $("speed").value = baseline.speed;
@@ -2293,6 +2313,7 @@ addEventListener("keydown", e => {
   if (walking && e.code === "Space" && !e.repeat && jumpHeight === 0 && jumpSpeed === 0) jumpSpeed=5.15;
   if(game.active && e.code==="KeyM" && !e.repeat){game.toggleSound();return;}
   if (game.active && e.code === "KeyF") { e.preventDefault(); game.shoot(); return; }
+  if (mission && e.code === "KeyR" && !e.repeat) { mission.interact(); invalidate(); return; }
   if (e.code === "KeyE" && !e.repeat) {
     const use = new THREE.Raycaster();
     use.setFromCamera(new THREE.Vector2(0, 0), camera);
@@ -2624,6 +2645,7 @@ renderer.setAnimationLoop(() => {
     if(anim.time===1){swingingDoors.delete(door);if(walking) {buildWalkGrid();if(game.active) game.rebuild();}}
     invalidate(true);
   }
+  if (mission) mission.update();
   if(game.active && $("zmenu").hidden) {game.update(dt);invalidate();}
   if (tween) {
     tween.t = Math.min(1, tween.t + dt / 1.3); const k = 1 - Math.pow(1 - tween.t, 3);
