@@ -149,7 +149,7 @@
 <button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Inställningar</button>
 <section id="zmenu" aria-label="Inställningar" hidden>
   <h2>Utforska huset</h2>
-  <div class="row"><button id="zWalk" class="btn">Gå runt</button><button id="zFly" class="btn">Flyg</button><button id="zOverview" class="btn">Översikt</button></div>
+  <div class="row"><button id="zWalk" class="btn">Gå runt</button><button id="zFly" class="btn">Flyg</button><button id="zOverview" class="btn">Översikt</button><button id="zGround" class="btn">Busshållplats och kyrka</button></div>
   <section id="teamPanel"><h3>Teamaktiviteter</h3>
   <label>Team<select id="teamChoice">
     <option value="heavy">Heavy lifters</option><option value="liquid">Team Liquid</option>
@@ -176,6 +176,7 @@ import { Reflector } from "three/addons/Reflector.js";
 import { OrbitControls } from "three/addons/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/BufferGeometryUtils.js";
+import { makeTourGround } from "./film-omgivning.js";
 import { zombieGame } from "./hus-zombie.js";
 import { buildKitchen, hallEntrance } from "./kok-modell.js";   // köket, hallen, WC och trappkorridoren (samma som i 3D köket)
 import { kitchenStages } from "./kok-stadier.js";               // stadierna A–G i köket och hallen (samma som i 3D köket)
@@ -1539,7 +1540,7 @@ function planarPlate(parent, verts, t, mat) {   // platta genom givna punkter (i
     const t = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.08, r * 0.12, h * 0.55, 8), HM.trunk); t.position.set(x, gy + h * 0.275, z); t.castShadow = true; trees.add(t);
     const cr = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), std(crowns[ci % crowns.length], { flatShading: true, roughness: 0.95 })); cr.scale.y = 0.85; cr.position.set(x, gy + h * 0.55 + r * 0.6, z); cr.castShadow = true; trees.add(cr);
   };
-  [[-6, -6, 12, 4.2, 0], [-9, 14, 10, 3.5, 1], [-20, 18, 9, 3.2, 3], [16.5, 18.5, 12, 4.4, 2], [-3, -14, 13, 4.8, 4], [12, -9, 11, 4, 1], [36, 6, 12, 4.5, 0], [26, -14, 13, 5, 2], [-18, 4, 12, 4.5, 3], [11.5, 29.8, 8, 2.6, 4]]
+  if (!document.body.classList.contains("zombieonly")) [[-6, -6, 12, 4.2, 0], [-9, 14, 10, 3.5, 1], [-20, 18, 9, 3.2, 3], [16.5, 18.5, 12, 4.4, 2], [-3, -14, 13, 4.8, 4], [12, -9, 11, 4, 1], [36, 6, 12, 4.5, 0], [26, -14, 13, 5, 2], [-18, 4, 12, 4.5, 3], [11.5, 29.8, 8, 2.6, 4]]
     .forEach(a => tree(...a));
   // uthuset nordost om huset (fyra valvbågar mot grusplanen, enligt flygbilden)
   const ut = new THREE.Group(); ut.position.set(25, 0, 9); ut.rotation.y = 0.5; env.add(ut); G.ut = ut;   // uthuset klipps aldrig av snittet
@@ -1818,6 +1819,7 @@ $("layout").onchange = () => { state.layout = $("layout").value; buildFurniture(
 
 // ---------- Kameravyer
 const VIEWS = {
+  "Busshållplats och kyrka": { pos: [-9, 20, 19], target: [35, 4, 43] },
   "Sydväst": { pos: [-19, 8, 30], target: [4, 1.5, 12] },
   "Nordost": { pos: [30, 11, -12], target: [5, 1.5, 11] },
   "Södra gaveln (som fotot)": { pos: [4.07, 1.6, 36], target: [4.07, 3.3, 21], fov: 46 },
@@ -2096,6 +2098,8 @@ function stopFlight() {
 }
 // Fliken Zombiespel: startmeny med zombiespel, spectate och gå runt
 if (document.body.classList.contains("zombieonly")) {
+  G.env.add(makeTourGround({ THREE, HM, V2, GROUND, box, std, canvasTex, planarPlate,
+    cars: G.ut.children.filter(o => o.name === "Parkerad bil"), includeTrees: false }));
   const sign = document.createElement("canvas");
   sign.width = 768; sign.height = 320;
   const ctx = sign.getContext("2d");
@@ -2164,9 +2168,10 @@ if (document.body.classList.contains("zombieonly")) {
   }
   settings.onclick = () => toggleSettings(menu.hidden);
   for (const [key, id] of Object.entries(KEYS)) {
+    if (key === "trees") continue;
     const source = $(id), label = document.createElement("label"), input = document.createElement("input");
     input.type = "checkbox"; label.className = "check";
-    label.append(input, source.parentElement.textContent.trim());
+    label.append(input, key === "env" ? "Tomten, busshållplatserna och kyrkan" : source.parentElement.textContent.trim());
     $("houseLayers").append(label);
     input.checked = !!state[key];
     input.onchange = () => {
@@ -2182,6 +2187,14 @@ if (document.body.classList.contains("zombieonly")) {
       if (action) $(action).click(); else goView("Sydväst");
     };
   }
+  $("zGround").onclick = () => {
+    toggleSettings(false);
+    if (flying) stopFlight();
+    state.env = true;
+    state.cut = 9.6;
+    apply();
+    goView("Busshållplats och kyrka");
+  };
   canvas.addEventListener("pointerdown", () => toggleSettings(false), true);
 
 }
