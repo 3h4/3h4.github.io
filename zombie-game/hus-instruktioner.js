@@ -537,5 +537,5 @@ export function salInstructions(THREE, ctx) {
     return { step, changed, hud, progress: Math.min(1, T / run.end) };
   }
   const actorPositions = () => actorMeshes.filter(a => a.mesh.visible).map(a => a.mesh.position);
-  return { SCENARIOS, CAM, SOLID_DEF, start, stop, seek, actorPositions, get run() { return run; }, hasAisles: () => { readLayout(); return !!layout.aisles; } };
+  return { SCENARIOS, CAM, SOLID_DEF, makeProp: key => props[key](), start, stop, seek, actorPositions, get run() { return run; }, hasAisles: () => { readLayout(); return !!layout.aisles; } };
 }
