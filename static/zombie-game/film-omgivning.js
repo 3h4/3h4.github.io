@@ -62,7 +62,7 @@ export function makeTourGround({ THREE, HM, V2, GROUND: gy, box, std, canvasTex,
       top.rotation.y = i*1.7; top.position.set(x,gy+4.4,z); top.castShadow=true; env.add(top);
     }
   }
-  const [px,pz] = onLot(594,382);
+  const px = 17.5, pz = churchRoadEdge + 2;  // På gräsremsan bredvid infarten.
   box(env, px-.035, gy, pz-.035, px+.035, gy+2.35, pz+.035, HM.stone);
   const ptex = canvasTex(128,128,(g,w,h) => {
     g.fillStyle="#235795"; g.fillRect(0,0,w,h); g.fillStyle="#fff"; g.font="bold 106px sans-serif"; g.textAlign="center"; g.fillText("P",w/2,104);
