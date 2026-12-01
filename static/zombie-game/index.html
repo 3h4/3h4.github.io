@@ -69,6 +69,9 @@
   #gameHud { position:fixed;inset:0;pointer-events:none;color:#fff;z-index:2; }
   #gameStats { position:absolute;left:16px;top:16px;padding:8px 14px;border-radius:6px;background:#17223bed; }
   #reticle { position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:22px monospace;text-shadow:0 1px 3px #17223b; }
+  body.zombieonly.film #houseSettings { display:none; }
+  body.zombieonly.film #leaveFilm { opacity:1; }
+  #teamFilm { margin-top:5px; }
   #teamPanel label { display:grid; gap:3px; margin:7px 0; }
   #gameOver { border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:22px; }
   .err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--muted); }
@@ -157,11 +160,14 @@
     <option value="solid">Team Solid</option><option value="plasma">Team Plasma</option>
   </select></label>
   <button class="btn" id="teamPlay">Spela som valt team</button>
+  <button class="btn" id="teamFilm">Spela upp instruktionsfilm</button>
   <label>Visa animation<select id="teamMode"></select></label>
   <p id="teamStatus" role="status"></p>
   <button class="btn" id="teamStart">Starta</button>
   <button class="btn" id="teamStop">Stoppa</button>
   </section>
+  <h3>Fler instruktionsfilmer</h3>
+  <div class="row"><button id="tourFilm" class="btn">Vägen till lokalen</button><button id="coffeeFilm" class="btn">Kaffe och te</button></div>
   <h3>Visa i modellen</h3><div id="houseLayers"></div>
   <button id="zPlay" class="btn">Starta zombiespel</button>
 </section>
@@ -178,6 +184,7 @@ import { Reflector } from "three/addons/Reflector.js";
 import { OrbitControls } from "three/addons/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/BufferGeometryUtils.js";
+import { FILMS } from "./filmmanus.js";
 import { teamMission } from "./teamuppdrag.js";
 import { makeTourGround } from "./film-omgivning.js";
 import { zombieGame } from "./hus-zombie.js";
@@ -1901,7 +1908,7 @@ const FILM = salInstructions(THREE, {
   salGroup: () => G.furn.children.find(c => c.userData.isSal),
   setStage, goCam: camTo,
 });
-let film = null, captionStep = null, savedDoors = null;
+let film = null, recorder = null, captionStep = null, savedDoors = null;
 const SOLID_KEYS = Object.keys(FILM.SOLID_DEF);
 function solidSettings() { const o = {}; for (const k of SOLID_KEYS) { const v = parseFloat($("s_" + k).value); o[k] = isNaN(v) ? FILM.SOLID_DEF[k] : v; } return o; }
 { let saved = {}; try { saved = JSON.parse(localStorage.getItem("3d-solid") || "{}"); } catch {}   // samma inställningar som i 3D salen
@@ -1961,13 +1968,15 @@ function showCaption() {
   c.style.display = "block"; c.innerHTML = `<b>${s[1]}</b>${s[2]}`;
 }
 function filmTick(dt, raw) {
+  if (cine) { cineTick(raw); return; }
   if (controls.autoRotate && !walking && !flying) { controls.update(dt); invalidate(); }
   if (!film) return;
   if (film.playing) {
     film.t += Math.min(raw, 0.5) * +$("speed").value;   // klockan följer verklig tid även om bildfrekvensen är låg
-    if (film.t >= film.end) { film.t = film.end; film.playing = false; $("play").textContent = "▶ Spela"; }
+    if (film.t >= film.end) { film.t = film.end; film.playing = false; $("play").textContent = "▶ Spela"; if (recorder) setTimeout(stopRecording, 1500); }
   }
   filmFrame(false);
+  if (recorder) invalidate();
 }
 $("play").onclick = () => {
   const key = $("scenario").value;
@@ -1985,6 +1994,459 @@ $("bar").onclick = e => {   // hoppa i filmen
 $("captions").onchange = showCaption;
 $("orbit").onchange = () => { controls.autoRotate = $("orbit").checked; controls.autoRotateSpeed = 0.6; invalidate(); };
 $("layout").addEventListener("change", () => { stopFilm(); updateScenarioList(); });
+// Filmläge: panelen och tipsen döljs så att man kan spela in skärmen själv (Esc avslutar)
+const setFilmMode = on => { document.body.classList.toggle("film", on); tip.style.display = "none"; resize(); invalidate(); };
+$("filmMode").onclick = () => setFilmMode(true);
+$("leaveFilm").onclick = () => { if (cine) endCine(); else setFilmMode(false); };
+addEventListener("keydown", e => {
+  if (!document.body.classList.contains("film") || walking || flying) return;
+  if (e.key === "Escape") { if (cine) endCine(); else setFilmMode(false); }
+  if (e.code === "Space") { e.preventDefault(); if (cine) { cine.paused = !cine.paused; if (cine.systemVoice) { if (cine.paused) window.speechSynthesis?.pause(); else window.speechSynthesis?.resume(); } if (cine.paused) { audioCtx.suspend(); if (recorder?.state === "recording") recorder.pause(); }
+    else { audioCtx.resume(); if (recorder?.state === "paused") recorder.resume(); } } else $("play").onclick(); }
+});
+
+// Inspelning: WebGL-bilden + titel, klocka och bildtext ritas på en 2D-canvas som spelas in
+const comp = document.createElement("canvas"), cg = comp.getContext("2d");
+let chunks = [];
+function drawComposite() {
+  const src = renderer.domElement;
+  if (comp.width !== src.width || comp.height !== src.height) { comp.width = src.width; comp.height = src.height; }
+  cg.drawImage(src, 0, 0);
+  const s = comp.height / 720;
+  cg.font = `600 ${22 * s}px Georgia, serif`; cg.fillStyle = "#fff"; cg.shadowColor = "rgba(0,0,0,.55)"; cg.shadowBlur = 6 * s;
+  cg.fillText($("filmtitle").textContent, 24 * s, 40 * s); cg.shadowBlur = 0;
+  const ht = $("hud").dataset.txt;
+  if (ht) { cg.font = `600 ${22 * s}px -apple-system, Segoe UI, sans-serif`; const w = cg.measureText(ht).width + 32 * s;
+    cg.fillStyle = "rgba(23,34,59,.9)"; cg.beginPath(); cg.roundRect(comp.width - w - 20 * s, 18 * s, w, 40 * s, 8 * s); cg.fill();
+    cg.fillStyle = "#fff"; cg.fillText(ht, comp.width - w - 4 * s, 45 * s); }
+  if (captionStep && $("captions").checked) {   // bildtexten bryts på flera rader om den är lång
+    cg.font = `500 ${24 * s}px -apple-system, Segoe UI, sans-serif`;
+    const head = captionStep[1] + "  ", maxW = comp.width * 0.8, words = captionStep[2].split(" "), lines = [];
+    let line = "", first = true;
+    for (const wd of words) { const test = line ? line + " " + wd : wd, extra = first ? cg.measureText(head).width : 0;
+      if (cg.measureText(test).width + extra > maxW && line) { lines.push([line, first]); line = wd; first = false; } else line = test; }
+    lines.push([line, first]);
+    const lh = 32 * s, h = lines.length * lh + 20 * s;
+    const w = Math.max(...lines.map(([l, f]) => cg.measureText(l).width + (f ? cg.measureText(head).width : 0))) + 40 * s;
+    const x = (comp.width - w) / 2, y = comp.height - h - 30 * s;
+    cg.fillStyle = "rgba(23,34,59,.88)"; cg.beginPath(); cg.roundRect(x, y, w, h, 10 * s); cg.fill();
+    cg.textBaseline = "middle";
+    lines.forEach(([l, f], i) => { const ly = y + 10 * s + lh * (i + 0.5); let lx = x + 20 * s;
+      if (f) { cg.fillStyle = "#e6c77a"; cg.fillText(head, lx, ly); lx += cg.measureText(head).width; }
+      cg.fillStyle = "#fff"; cg.fillText(l, lx, ly); });
+    cg.textBaseline = "alphabetic";
+  }
+}
+function startRecording() {
+  const key = $("scenario").value;
+  const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  if (!type) { $("recinfo").textContent = "Webbläsaren kan inte spela in video."; return; }
+  if (!startFilm(key)) return;
+  film.t = -1.5; drawComposite();
+  chunks = [];
+  recorder = new MediaRecorder(comp.captureStream(30), { mimeType: type, videoBitsPerSecond: 8e6 });
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type }), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `introduktion-${key}.${type.includes("mp4") ? "mp4" : "webm"}`;
+    a.click();
+    $("recinfo").textContent = `Sparad: ${a.download} (${(blob.size / 1e6).toFixed(1)} MB) i Hämtade filer.`;
+    $("rec").textContent = "● Spela in video";
+  };
+  recorder.start(500);
+  $("rec").textContent = "■ Avbryt inspelning";
+  $("recinfo").textContent = "Spelar in … (fönstrets storlek = filmens storlek)";
+}
+function stopRecording() { if (recorder && recorder.state !== "inactive") recorder.stop(); recorder = null; }
+$("rec").onclick = () => recorder ? stopFilm() : startRecording();
+// ---------- Instruktionsfilmerna med röst (ca 1 minut var): manus i filmmanus.js, rösten i ljud/film/ (gor-rost.mjs)
+// Kameran flyger längs nyckelbilderna, dörrarna öppnas när kameran eller någon person kommer nära, rösten läser bildtexten.
+let cine = null, audioCtx, audioDest, narrator;
+function audioGraph() {
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    audioDest = audioCtx.createMediaStreamDestination();
+  }
+  return audioCtx.resume();
+}
+// Time-stretch mono speech with overlapping, waveform-aligned frames to preserve vocal pitch.
+function fitSpeech(buffer, rate) {
+  if (rate === 1 || buffer.length < 2 * Math.round(buffer.sampleRate * 0.02)) return buffer;
+  const hz = buffer.sampleRate, hop = Math.round(hz * 0.02), search = Math.round(hz * 0.008);
+  const input = buffer.getChannelData(0);
+  const output = audioCtx.createBuffer(1, Math.max(1, Math.floor(input.length / rate)), hz);
+  const samples = output.getChannelData(0);
+  samples.set(input.subarray(0, Math.min(2 * hop, samples.length)));
+  for (let dest = hop; dest < samples.length; dest += hop) {
+    const length = Math.min(2 * hop, samples.length - dest);
+    const expected = Math.min(Math.round(dest * rate), input.length - length);
+    let source = expected, best = -Infinity;
+    for (let pos = Math.max(0, expected - search); pos <= Math.min(expected + search, input.length - length); pos += 4) {
+      let dot = 0, power = 1e-10;
+      for (let j = 0; j < Math.min(hop, length); j += 8) {
+        dot += samples[dest + j] * input[pos + j];
+        power += input[pos + j] ** 2;
+      }
+      const score = dot / Math.sqrt(power);
+      if (score > best) { best = score; source = pos; }
+    }
+    for (let j = 0; j < length; j++) {
+      const mix = Math.min(1, j / hop);
+      samples[dest + j] = samples[dest + j] * (1 - mix) + input[source + j] * mix;
+    }
+  }
+  return output;
+}
+function stopNarrator() {
+  if (narrator) { narrator.stop(); narrator.disconnect(); narrator = null; }
+}
+// stor ruta mitt i bilden medan rösten förbereds (klick avbryter)
+const prepBox = document.createElement("div"); prepBox.className = "caption"; prepBox.style.cssText = "bottom:auto;top:42%;cursor:pointer;z-index:5";
+document.body.appendChild(prepBox);
+prepBox.onclick = () => { voicePrep?.cancel(); voicePrep = null; playRequest++; showPrep(null); $("voiceStatus").hidden = true; };
+function showPrep(head, text) { if (!head) { prepBox.style.display = "none"; return; } prepBox.style.display = "block"; prepBox.innerHTML = `<b>${head}</b>${text || ""}`; }
+{ let v = "en:bm_george"; try { v = localStorage.getItem("hus3d-rost4") || v; } catch {} $("voiceLang").value = v; if (!$("voiceLang").value) $("voiceLang").value = "en:bm_george";
+  $("voiceLang").onchange = () => { try { localStorage.setItem("hus3d-rost4", $("voiceLang").value); } catch {} }; }
+for (const [k, f] of Object.entries(FILMS)) {
+  const b = document.createElement("button"); b.className = "btn"; b.textContent = "▶ " + f.name.replace(/^Team /, ""); b.title = f.title; b.onclick = () => playCine(k);
+  $("cineBtns").appendChild(b);
+}
+function doorCenter(pair) {
+  if (!pair.center) { pair.center = V3(0, 0, 0); for (const l of pair.leaves) pair.center.add(l.leaf.getWorldPosition(V3(0, 0, 0))); pair.center.divideScalar(pair.leaves.length); }
+  return pair.center;
+}
+function autoOpenNear(x, z, floorY, r) {   // dörrar inom r meter (på samma våning) svängs upp
+  for (const pair of new Set(doorLeaves.values())) {
+    if (pair.isOpen || pair === closetDoorPair || pair.cabinet) continue;
+    const c = doorCenter(pair);
+    if (Math.abs(c.y - floorY) < 1.3 && Math.hypot(c.x - x, c.z - z) < r) { pair.isOpen = true; swingingDoors.set(pair, { time: 0, from: pair.leaves.map(({ leaf }) => leaf.rotation.y) }); }
+  }
+}
+let tourGround;
+let voicePrep = null;
+let playRequest = 0;
+// Färdiginspelade repliker: manifestet sparar texten, så att en ändrad replik skapas på nytt i webbläsaren
+async function savedNarration(key, lang, voice) {
+  if (lang !== "en") return null;
+  try {
+    const dir = `ljud/film-${voice}/`, man = await (await fetch(dir + "manifest.json", { cache: "no-store" })).json(), list = man[key];
+    const lines = FILMS[key].shots.map(s => s.en ?? s.say);
+    if (!list || list.length !== lines.length || list.some((c, i) => c.text !== lines[i])) return null;
+    return await Promise.all(list.map(async c => (await fetch(dir + c.file)).blob()));
+  } catch { return null; }
+}
+function prepareNarration(lines, progress, lang = "sv", voice) {   // en: Kokoro-82M (am_michael/af_heart), sv: Piper NST; båda öppna modeller som körs i webbläsaren
+  const worker = new Worker(lang === "en" ? "filmrost-en.js" : "filmrost-sv.js", {type: "module"});
+  return new Promise((resolve, reject) => {
+    voicePrep = { cancel() { worker.terminate(); reject(new Error("Avbruten")); } };
+    worker.onmessage = ({ data }) => {
+      if (data.progress) { progress(data.progress); return; }
+      worker.terminate(); voicePrep = null;
+      if (data.error) reject(new Error(data.error)); else resolve(data.result);
+    };
+    worker.onerror = e => { worker.terminate(); voicePrep = null; reject(new Error(e.message)); };
+    worker.postMessage(lang === "en" ? { lines, voice } : lines);
+  });
+}
+// Kameran: tagningar som börjar där förra slutade (eller har fly: true) blir en enda sammanhängande åkning.
+// Inom en åkning fördelas tiden efter hur långt kameran flyttar sig, och den bromsar bara i början och slutet
+// av åkningen (vid filmens start, vid klipp och sist), inte vid varje bildtext.
+// skyltar (etiketter) som kameran flyger nära döljs, annars fyller de bilden när kameran passerar en dörr
+const nearHidden = new Set(), spritePos = new Map();
+function hideNearLabels() {
+  const p = camera.position;
+  for (const [sp] of sprites) {
+    let w = spritePos.get(sp); if (!w) { w = sp.getWorldPosition(V3(0, 0, 0)); spritePos.set(sp, w); }
+    const d = w.distanceTo(p);
+    if (d < 1.8 && sp.visible) { sp.visible = false; nearHidden.add(sp); }
+    else if (d > 2.2 && nearHidden.has(sp)) { sp.visible = true; nearHidden.delete(sp); }
+  }
+  for (const sp of KS.altGroup.children) if (sp.isSprite) { const d = sp.position.clone().add(kg.position).distanceTo(p); sp.visible = d > 1.8; }
+}
+function filmCameraPath(shots) {
+  const keys = [];
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (const s of shots) {
+    const kf = s.cam.map(c => [c[0], c[1], Math.max(62, c[2] ?? 62), c[3] ?? 1]);
+    const prev = keys.at(-1)?.k;
+    const same = prev && d(kf[0][0], prev[0]) < 0.001 && d(kf[0][1], prev[1]) < 0.001 && kf[0][2] === prev[2];
+    const pts = prev ? [prev, ...kf.slice(same ? 1 : 0)] : kf;
+    if (!prev) keys.push({ t: s.t0, k: pts[0] });
+    const w = []; for (let j = 1; j < pts.length; j++) w.push((d(pts[j][0], pts[j - 1][0]) + 0.5 * d(pts[j][1], pts[j - 1][1]) + 0.25) * pts[j][3]);
+    const W = w.reduce((a, b) => a + b, 0) || 1; let acc = 0;
+    for (let j = 1; j < pts.length; j++) { acc += w[j - 1]; keys.push({ t: s.t0 + s.len * acc / W, k: pts[j] }); }
+    if (pts.length === 1) keys.push({ t: s.t1, k: pts[0] });
+  }
+  return {
+    keys, t0: shots[0].t0, t1: shots.at(-1).t1,
+    pos: new THREE.CatmullRomCurve3(keys.map(x => V3(...x.k[0])), false, "centripetal"),
+    tgt: new THREE.CatmullRomCurve3(keys.map(x => V3(...x.k[1])), false, "centripetal"),
+  };
+}
+function cameraAt(r, T) {
+  const L = r.t1 - r.t0, x = THREE.MathUtils.clamp(T - r.t0, 0, L);
+  const a = Math.min(1.4, L / 3), v = L / (L - a);   // jämn fart med mjuk start och inbromsning (a sekunder)
+  const y = x < a ? v * x * x / (2 * a) : x < L - a ? v * (x - a / 2) : L - v * (L - x) ** 2 / (2 * a);
+  const tt = r.t0 + y, K = r.keys; let j = 0;
+  while (j < K.length - 2 && tt >= K[j + 1].t) j++;
+  const span = K[j + 1].t - K[j].t, w = span > 1e-6 ? THREE.MathUtils.clamp((tt - K[j].t) / span, 0, 1) : 1;
+  const u = (j + w) / (K.length - 1);
+  camera.position.copy(r.pos.getPoint(u));
+  // blickriktningen dämpas (ca 0,7 s), så att kameran aldrig sveper för snabbt; vid klipp och hopp sätts den direkt
+  const want = r.tgt.getPoint(u), dir = want.clone().sub(camera.position).normalize();
+  const lk = cameraAt.look;
+  if (lk?.run === r && T >= lk.T) {
+    // Rotera även efter en lång renderingsruta utan att hoppa till nästa blickpunkt.
+    const delta = Math.min(0.1, T - lk.T);
+    const rotation = new THREE.Quaternion().setFromUnitVectors(lk.dir, dir);
+    const angle = lk.dir.angleTo(dir);
+    const fraction = Math.min(1 - Math.exp(-delta / 0.4), delta * 1.5 / Math.max(angle, 1e-8));
+    dir.copy(lk.dir).applyQuaternion(new THREE.Quaternion().slerp(rotation, fraction));
+  }
+  cameraAt.look = { run: r, T, dir: dir.clone() };
+  controls.target.copy(camera.position).addScaledVector(dir, Math.max(2, want.distanceTo(camera.position)));
+  camera.fov = THREE.MathUtils.lerp(K[j].k[2], K[j + 1].k[2], w * w * (3 - 2 * w)); camera.updateProjectionMatrix();
+}
+async function playCine(key, opts = {}) {
+  const request = ++playRequest;
+  const status = $("voiceStatus");
+  voicePrep?.cancel(); voicePrep = null;
+  const record = !opts.systemVoice && $("cineRec").checked;
+  status.hidden = false;
+  const [lang, voice] = opts.systemVoice ? ["sv"] : $("voiceLang").value.split(":"), langName = lang === "en" ? "engelsk" : "svensk";
+  status.textContent = `Förbereder ${langName} berättarröst… (första gången laddas rösten ner, sedan går det fort)`;
+  showPrep(`Förbereder ${FILMS[key].name}…`, "Rösten skapas. Första gången laddas den ner, sedan går det fort.");
+  let buffers, clipsReady;
+  try {
+    await audioGraph();
+    if (request !== playRequest) return;
+    if (opts.systemVoice) {
+      buffers = FILMS[key].shots.map(s => ({ duration: Math.max(2, s.say.split(/\s+/).length / 2.45) }));
+    } else if (opts.silent && (clipsReady = await savedNarration(key, lang, voice))) {   // kontrollbilder: färdiga ljudfiler om de finns
+      buffers = await Promise.all(clipsReady.map(async b => audioCtx.decodeAudioData(await b.arrayBuffer())));
+    } else if (opts.silent) {   // kontrollbilder (#filmdebug): tysta repliker med uppskattad längd i stället för rösten
+      buffers = FILMS[key].shots.map(s => audioCtx.createBuffer(1, Math.round(audioCtx.sampleRate * Math.max(2, (s.en ?? s.say).split(" ").length / 2.6)), audioCtx.sampleRate));
+    } else if ((clipsReady = await savedNarration(key, lang, voice))) {   // färdiga ljudfiler i ljud/film-<röst>/ (gor-engelsk-rost.mjs): startar direkt
+      buffers = await Promise.all(clipsReady.map(async b => audioCtx.decodeAudioData(await b.arrayBuffer())));
+    } else {
+    const clips = await prepareNarration(FILMS[key].shots.map(s => lang === "en" ? s.en ?? s.say : s.say), n => {
+      status.textContent = `Förbereder ${langName} berättarröst · ${n}/${FILMS[key].shots.length}`;
+      showPrep(`Förbereder ${FILMS[key].name}…`, `Rösten skapas: replik ${n} av ${FILMS[key].shots.length}`);
+    }, lang, voice);
+    buffers = await Promise.all(clips.map(async c => audioCtx.decodeAudioData(await (c.blob ?? c).arrayBuffer())));
+    }
+  } catch (e) {
+    if (request === playRequest) { status.textContent = "Ljudet kunde inte förberedas. " + e.message; showPrep("Ljudet kunde inte förberedas", e.message + " · klicka för att stänga"); }
+    return;
+  }
+  if (request !== playRequest) return;
+  status.hidden = true; showPrep(null);
+  stopFilm(); endCine(true);
+  const previousView = opts.systemVoice ? { layout: state.layout, stage: $("stage").value,
+    camera: camera.position.clone(), target: controls.target.clone(), fov: camera.fov, rotate: controls.autoRotate } : null;
+  if (state.layout !== "vår-3") {   // filmerna visar festens uppställning: tre långbord enligt bordsplanen
+    state.layout = "vår-3"; $("layout").value = "vår-3"; buildFurniture("vår-3"); save(); updateScenarioList();
+  }
+  const f = FILMS[key]; let t = 0, scen = null, stage;
+  // Lämna utrymme för in- och uttoning samt inspelarens sista bildruta.
+  const budget = 58.5;
+  const naturalPace = ["liquid", "solid", "heavy", "plasma"].includes(key);
+  const pause = key === "plasma" ? 1.15 : naturalPace ? 0.75 : 0.4;
+  const preferred = f.shots.map((s, i) => Math.max(s.min || 0, buffers[i].duration + pause));
+  const scale = naturalPace ? 1 : Math.min(1, budget / preferred.reduce((sum, len) => sum + len, 0));
+  const shots = f.shots.map((s, i) => {
+    const buffer = buffers[i], len = preferred[i] * scale;
+    const rate = Math.max(1, buffer.duration / (len - 0.2 * scale));
+    if (s.scen) scen = s.scen; if (s.stage !== undefined) stage = s.stage;
+    const sh = { ...s, scen, stage, len, buffer: opts.systemVoice ? null : fitSpeech(buffer, rate), t0:t, t1:t + len, head: lang === "en" ? s.headEn ?? s.head : s.head, caption: lang === "en" ? s.en : s.caption ?? s.say };
+    t += len; return sh;
+  });
+  const path = filmCameraPath(shots);
+  if (!savedDoors) { savedDoors = []; for (const pair of new Set(doorLeaves.values())) if (pair !== closetDoorPair && !pair.cabinet) savedDoors.push([pair, pair.isOpen, pair.leaves.map(l => l.leaf.rotation.y)]); }
+  const plasmaView = key === "plasma" ? {
+    cut: cutPlane.constant,
+    objects: [G.roof, G.upper, G.shell, overhead, upperCeiling, kitchenLights].map(o => [o, o.visible]),
+  } : null;
+  if (plasmaView) {
+    for (const [o] of plasmaView.objects) o.visible = true;
+    cutPlane.constant = 1e4;
+  }
+  const tourView = key === "rundtur" ? {
+    cut: cutPlane.constant, stage: KS.current, peopleVisible: KS.peopleVisible,
+    camera: camera.position.clone(), target: controls.target.clone(), fov: camera.fov, autoRotate: controls.autoRotate,
+    objects: [G.roof, G.upper, G.shell, G.porch, G.env, G.trees, G.furn, overhead, upperCeiling, kitchenLights].map(o => [o, o.visible]),
+  } : null;
+  if (tourView) {
+    KS.showAlt("D", false); stageDrawn();
+    for (const [o] of tourView.objects) o.visible = o !== G.trees;
+    if (!tourGround && !opts.systemVoice) {
+      tourGround = makeTourGround({ THREE, HM, V2, GROUND, box, std, canvasTex, planarPlate,
+        cars: G.ut.children.filter(o => o.name === "Parkerad bil") });
+      scene.add(tourGround);
+    }
+    cutPlane.constant = 1e4; if (tourGround) tourGround.visible = true;
+  }
+  G.labels.visible = false; controls.autoRotate = false;
+  cine = { key, previousView, systemVoice: opts.systemVoice, onlyTeam: ["solid", "liquid"].includes(key) ? key : null, f, shots, path, tourView, plasmaView, startedAt: audioCtx.currentTime, t: -0.4, end: t + 0.6, idx: -1, scen: null, paused: false };
+  if (cine.onlyTeam) setStage(shots[0].stage);
+  $("filmtitle").textContent = lang === "en" ? `${f.titleEn} · Doctoral defence party, 5 December` : `${f.title} · Disputationsfest 5 december`;
+  setFilmMode(true);
+  if (record) startCineRecording(key);
+}
+// En markör per bordssida, i radordning sett mot scenen.
+const rowMarkers = [];
+function showRowMarker(row) {
+  if (row && !rowMarkers.length) {
+    const tables = LAYOUTS["vår-3"].make();
+    const startZ = Math.min(...tables.map(t => t.y + t.h / 6));
+    const endZ = Math.max(...tables.map(t => t.y + t.h * 5 / 6));
+    const middleZ = (startZ + endZ) / 2;
+    const stripe = new THREE.BoxGeometry(0.07, 0.02, endZ - startZ);
+    const blue = new THREE.MeshBasicMaterial({ color: 0x287ce0 });
+    for (const x of [...new Set(tables.map(t => t.x))].sort((a, b) => a - b)) {
+      for (const seatX of [x - CGAP - C / 2, x + TW + CGAP + C / 2]) {
+        const marker = K.textSprite(String(rowMarkers.length + 1), { size: 0.55, color: "#fff", bg: "#174476" });
+        marker.position.set(seatX, 1.25, middleZ);
+        const line = new THREE.Mesh(stripe, blue);
+        line.position.set(seatX, 0.94, middleZ);
+        const rowGroup = new THREE.Group();
+        rowGroup.add(marker, line);
+        scene.add(rowGroup);
+        rowMarkers.push(rowGroup);
+      }
+    }
+  }
+  rowMarkers.forEach((marker, i) => { marker.visible = i + 1 === row; });
+}
+function endCine(quiet) {
+  if (!cine) return;
+  if (cine.systemVoice) { window.speechSynthesis?.cancel(); window.speechSynthesis?.resume(); }
+  showRowMarker(null);
+  stopNarrator();
+  if (recorder) stopRecording();
+  if (cine.plasmaView) {
+    cutPlane.constant = cine.plasmaView.cut;
+    for (const [o, visible] of cine.plasmaView.objects) o.visible = visible;
+  }
+  if (cine.tourView) {
+    KS.showAlt(cine.tourView.stage, cine.tourView.peopleVisible); stageDrawn();
+    if (tourGround) tourGround.visible = false;
+    cutPlane.constant = cine.tourView.cut;
+    for (const [o, visible] of cine.tourView.objects) o.visible = visible;
+    camera.position.copy(cine.tourView.camera); camera.fov = cine.tourView.fov;
+    camera.updateProjectionMatrix(); controls.target.copy(cine.tourView.target);
+    controls.autoRotate = cine.tourView.autoRotate; controls.update();
+  }
+  if (cine.onlyTeam) { KS.showAlt($("stage").value); stageDrawn(); }
+  const prior = cine.previousView;
+  cine = null; FILM.stop(); swingingDoors.clear(); restoreDoors(); G.labels.visible = !!state.labels;
+  for (const sp of nearHidden) sp.visible = true; nearHidden.clear(); refreshLabels();
+  for (const sp of KS.altGroup.children) if (sp.isSprite) sp.visible = true;
+  captionStep = null; showCaption(); $("hud").style.display = "none";
+  if (prior) {
+    if (state.layout !== prior.layout) {
+      state.layout = prior.layout; $("layout").value = prior.layout;
+      buildFurniture(prior.layout); updateScenarioList(); save();
+    }
+    setStage(prior.stage);
+    camera.position.copy(prior.camera); controls.target.copy(prior.target);
+    camera.fov = prior.fov; camera.updateProjectionMatrix(); controls.autoRotate = prior.rotate; controls.update();
+  }
+  if (!quiet) setFilmMode(false);
+  invalidate(true);
+}
+function cineTick(raw) {
+  if (cine.systemVoice && cine.idx >= 0 && !cine.paused && window.speechSynthesis?.speaking) {
+    const end = cine.shots[cine.idx].t1 - .04;
+    cine.startedAt = Math.max(cine.startedAt, audioCtx.currentTime - .4 - end);
+  }
+  if (!cine.paused) {
+    cine.t = audioCtx.currentTime - cine.startedAt - 0.4;
+
+  }
+  const c = cine;
+  // Första renderingen kan ta några sekunder. Spela ändå hälsningen från början.
+  if (!c.paused && c.idx === -1 && c.t >= 0) {
+    c.startedAt = audioCtx.currentTime - 0.4;
+    c.t = 0;
+  }
+  const T = Math.max(0, c.t);
+  if (c.t >= c.end) {
+    // Behåll rundturens sista bild tills besökaren själv lämnar filmen.
+    if (c.systemVoice) { endCine(); return; }
+    if (!c.paused) {
+      c.paused = true;
+      if (recorder) stopRecording();
+      captionStep = null;
+      showCaption();
+    }
+    return;
+  }
+  let i = c.shots.findIndex(s => T < s.t1); if (i < 0) i = c.shots.length - 1;
+  const s = c.shots[i], u = THREE.MathUtils.clamp((T - s.t0) / s.len, 0, 1);
+  if (i !== c.idx && c.t >= 0) {   // ny tagning: scen, bildtext och röst
+    c.idx = i;
+    showRowMarker(s.row);
+    if (s.scen && s.scen !== c.scen) { FILM.start(s.scen, s.scen === "solid" ? solidSettings() : null, c.onlyTeam); c.scen = s.scen; }
+    captionStep = [0, s.head, s.caption ?? s.say]; showCaption();
+    stopNarrator();
+    if (c.systemVoice) {
+      if (window.speechSynthesis) {
+        const utterance = new SpeechSynthesisUtterance(s.say);
+        utterance.lang = "sv-SE";
+        window.speechSynthesis.speak(utterance);
+      }
+    } else {
+    narrator = audioCtx.createBufferSource();
+    narrator.buffer = s.buffer;
+    narrator.connect(audioCtx.destination);
+    narrator.connect(audioDest);
+    narrator.start(0, Math.min(Math.max(0, T - s.t0), s.buffer.duration));
+    }
+
+  }
+  const simT = Array.isArray(s.sim) ? s.sim[0] + (s.sim[1] - s.sim[0]) * u : (s.sim || 0);
+  if (c.scen) {
+    const times = FILM.run?.plan.phaseTimes;
+    if (s.phase && times) {
+      const phaseTime = n => THREE.MathUtils.lerp(times[Math.floor(n)], times[Math.ceil(n)], n % 1);
+      FILM.seek(THREE.MathUtils.lerp(phaseTime(s.phase[0]), phaseTime(s.phase[1]), u), false);
+    } else FILM.seek(simT, false);
+  }
+  if (i === c.idx && s.stage !== undefined && $("stage").value !== s.stage) setStage(s.stage);   // efter seek, så att tagningens stadium gäller
+  cameraAt(c.path, T);
+  tween = null; controls.update();
+  hideNearLabels();
+  autoOpenNear(camera.position.x, camera.position.z, camera.position.y - 1.65, 4.0);   // dörren hinner svänga upp innan kameran kommer fram
+  for (const p of FILM.actorPositions()) autoOpenNear(p.x, p.z, 0, 1.6);
+  invalidate(true);
+}
+function startCineRecording(key) {
+  const types = ["video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
+  const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  if (!type) { $("recinfo").textContent = "Webbläsaren kan inte spela in video."; return; }
+  drawComposite();
+  chunks = [];
+  const stream = new MediaStream([...comp.captureStream(30).getVideoTracks(), ...audioDest.stream.getAudioTracks()]);
+  recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 });
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type }), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `introduktion-${key}.${type.includes("mp4") ? "mp4" : "webm"}`; a.click();
+    $("recinfo").textContent = `Sparad: ${a.download} (${(blob.size / 1e6).toFixed(1)} MB) i Hämtade filer.`;
+  };
+  recorder.start(500);
+}
+if (location.hash.includes("filmdebug")) window.__film = { playCine, FILMS,
+  narrate: (lines, voice) => prepareNarration(lines, () => {}, "en", voice).then(clips => Promise.all(clips.map(async c => {   // för gor-engelsk-rost.mjs
+    const u = new Uint8Array(await c.blob.arrayBuffer()); let b = ""; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode(...u.subarray(i, i + 0x8000));
+    return { dur: c.dur, b64: btoa(b) }; }))), cine: () => cine, cineAt: async (key, t) => { if (!cine || cine.key !== key) await playCine(key, { silent: true }); cine.t = t; cine.paused = true; return { t0: cine.shots.map(s => +s.t0.toFixed(1)), end: +cine.end.toFixed(1) }; }, FILM, CAM: FILM.CAM, startFilm, stopFilm, setStage, film: () => film,
+  shot: (key, t, cam) => { $("followCam").checked = false; if (!film || film.key !== key) startFilm(key, false); film.t = t; filmFrame(true); const v = typeof cam === "string" ? FILM.CAM[cam] : cam;
+    if (v) { tween = null; camera.fov = v.fov ?? 40; camera.updateProjectionMatrix(); camera.position.set(...v.pos); controls.target.set(...v.target); controls.update(); } invalidate(true); return $("caption").textContent; } };
+
+// Fri åskådarkamera
 const canvas = renderer.domElement, hint = document.querySelector(".hint"), orbitHint = hint.textContent;
 const keys = new Set(), flightKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "Space", "KeyC", "ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight"]);
 const angles = new THREE.Euler(0, 0, 0, "YXZ"), velocity = new THREE.Vector3();
@@ -2155,6 +2617,14 @@ if (document.body.classList.contains("zombieonly")) {
     $("teamStop").disabled = !roomTeam;
   }
   board.userData.open = () => { toggleSettings(true); choice.focus(); };
+  function showInstruction(key) {
+    if (flying) stopFlight(); else stopRoomTeam();
+    toggleSettings(false);
+    playCine(key, { systemVoice: true });
+  }
+  $("teamFilm").onclick = () => showInstruction(choice.value);
+  $("tourFilm").onclick = () => showInstruction("rundtur");
+  $("coffeeFilm").onclick = () => showInstruction("kaffe");
   $("teamPlay").onclick = () => {
     const team = choice.value;
     if (flying) stopFlight(); else stopRoomTeam();
