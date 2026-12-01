@@ -69,9 +69,7 @@
   #gameHud { position:fixed;inset:0;pointer-events:none;color:#fff;z-index:2; }
   #gameStats { position:absolute;left:16px;top:16px;padding:8px 14px;border-radius:6px;background:#17223bed; }
   #reticle { position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:22px monospace;text-shadow:0 1px 3px #17223b; }
-  #teamPanel { width:min(340px,85vw); border:1px solid var(--line); border-radius:12px; color:var(--ink); padding:22px; }
-  #teamPanel label { display:grid; gap:4px; margin:14px 0; }
-  #teamPanel h2 { margin:0; }
+  #teamPanel label { display:grid; gap:3px; margin:7px 0; }
   #gameOver { border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:22px; }
   .err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--muted); }
   @media (max-width: 640px) { .panel { width: calc(100% - 24px); max-height: 45%; } }
@@ -145,8 +143,14 @@
   <p id="copyStatus" role="status"></p>
   <button class="btn" id="copyPhoto">Kopiera bild</button> <a class="btn" id="downloadPhoto">Spara PNG</a> <button class="btn" id="resumePhoto">Fortsätt</button>
 </dialog>
-<dialog id="teamPanel" aria-labelledby="teamTitle">
-  <h2 id="teamTitle">Inställningar för teamen</h2>
+
+<dialog id="gameOver"><h2>Spelet är slut</h2><p id="gameResult"></p><button class="btn" id="again">Spela igen</button> <button class="btn" id="leaveGame">Till huset</button></dialog>
+<div class="tip" id="tip"></div>
+<button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Inställningar</button>
+<section id="zmenu" aria-label="Inställningar" hidden>
+  <h2>Utforska huset</h2>
+  <div class="row"><button id="zWalk" class="btn">Gå runt</button><button id="zFly" class="btn">Flyg</button><button id="zOverview" class="btn">Översikt</button></div>
+  <section id="teamPanel"><h3>Teamaktiviteter</h3>
   <label>Team<select id="teamChoice">
     <option value="heavy">Heavy lifters</option><option value="liquid">Team Liquid</option>
     <option value="solid">Team Solid</option><option value="plasma">Team Plasma</option>
@@ -155,14 +159,7 @@
   <p id="teamStatus" role="status"></p>
   <button class="btn" id="teamStart">Starta</button>
   <button class="btn" id="teamStop">Stoppa</button>
-  <button class="btn" id="teamClose">Stäng</button>
-</dialog>
-<dialog id="gameOver"><h2>Spelet är slut</h2><p id="gameResult"></p><button class="btn" id="again">Spela igen</button> <button class="btn" id="leaveGame">Till huset</button></dialog>
-<div class="tip" id="tip"></div>
-<button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Inställningar</button>
-<section id="zmenu" aria-label="Inställningar" hidden>
-  <h2>Utforska huset</h2>
-  <div class="row"><button id="zWalk" class="btn">Gå runt</button><button id="zFly" class="btn">Flyg</button><button id="zOverview" class="btn">Översikt</button></div>
+  </section>
   <h3>Visa i modellen</h3><div id="houseLayers"></div>
   <button id="zPlay" class="btn">Starta zombiespel</button>
 </section>
@@ -2099,7 +2096,6 @@ function stopFlight() {
 }
 // Fliken Zombiespel: startmeny med zombiespel, spectate och gå runt
 if (document.body.classList.contains("zombieonly")) {
-  const panel = $("teamPanel");
   const sign = document.createElement("canvas");
   sign.width = 768; sign.height = 320;
   const ctx = sign.getContext("2d");
@@ -2140,14 +2136,14 @@ if (document.body.classList.contains("zombieonly")) {
     if (game.active) game.rebuild();
   }
   choice.onchange = listModes;
-  board.userData.open = () => {
+  function refreshTeamControls() {
     if (roomTeam) choice.value = roomTeam.team;
     listModes();
     if (roomTeam) mode.value = roomTeam.mode;
     $("teamStatus").textContent = roomTeam ? "Vald aktivitet: " + mode.selectedOptions[0].text : "Inget team är aktivt.";
     $("teamStop").disabled = !roomTeam;
-    releaseMouse(); panel.showModal();
-  };
+  }
+  board.userData.open = () => { toggleSettings(true); choice.focus(); };
   $("teamStart").onclick = () => {
     const baseline = roomTeam || { stage: $("stage").value, speed: $("speed").value };
     roomTeam = { stage: baseline.stage, speed: baseline.speed, team: choice.value, mode: mode.value };
@@ -2157,16 +2153,14 @@ if (document.body.classList.contains("zombieonly")) {
     } else {
       startFilm(choice.value === "plasma" ? "plasma" : mode.value);
     }
-    refreshRoutes(); panel.close();
+    refreshRoutes(); refreshTeamControls();
   };
-  $("teamStop").onclick = () => { stopRoomTeam(); refreshRoutes(); panel.close(); };
-  $("teamClose").onclick = () => panel.close();
-  panel.onclose = () => { if (flying) captureMouse(); };
+  $("teamStop").onclick = () => { stopRoomTeam(); refreshRoutes(); refreshTeamControls(); };
   const settings = $("houseSettings"), menu = $("zmenu");
   function toggleSettings(open) {
     menu.hidden = !open;
     settings.setAttribute("aria-expanded", String(open));
-    if (open && flying) releaseMouse();
+    if (open) { refreshTeamControls(); if (flying) releaseMouse(); }
   }
   settings.onclick = () => toggleSettings(menu.hidden);
   for (const [key, id] of Object.entries(KEYS)) {
@@ -2274,7 +2268,7 @@ photo.addEventListener("close",()=>{
   if (flying) captureMouse();
 });
 addEventListener("keydown", e => {
-  if (!flying || photo.open || $("teamPanel").open) return;
+  if (!flying || photo.open || !$("zmenu").hidden) return;
   if (e.code === "Escape") { releaseMouse(); return; }
   if (pointerFree) return;
   if (e.metaKey) {
@@ -2617,7 +2611,7 @@ renderer.setAnimationLoop(() => {
     if(anim.time===1){swingingDoors.delete(door);if(walking) {buildWalkGrid();if(game.active) game.rebuild();}}
     invalidate(true);
   }
-  if(game.active && $("zmenu").hidden && !$("teamPanel").open) {game.update(dt);invalidate();}
+  if(game.active && $("zmenu").hidden) {game.update(dt);invalidate();}
   if (tween) {
     tween.t = Math.min(1, tween.t + dt / 1.3); const k = 1 - Math.pow(1 - tween.t, 3);
     camera.position.lerpVectors(tween.from.pos, tween.to.pos, k); controls.target.lerpVectors(tween.from.target, tween.to.target, k);
