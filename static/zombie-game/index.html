@@ -62,14 +62,13 @@
   #houseActions .btn { padding:8px 10px; }
   @media (max-width:480px) {
     body.zombieonly #houseActions { display:grid; grid-template-columns:auto auto; }
-    body.zombieonly #zmenu:not([hidden]) { top:90px; max-height:calc(100% - 102px); }
     body.free-pointer #leaveView { top:auto; bottom:12px; }
   }
   body:has(#gameHud:not([hidden])) #zPlay { display:none; }
-  body.zombieonly #zmenu:not([hidden]) { display:block; position:fixed; z-index:5; left:12px; top:53px; width:min(310px,calc(100vw - 24px)); max-height:calc(100% - 65px); overflow:auto; background:var(--card); padding:15px; border:1px solid var(--line); border-radius:8px; }
+  body.zombieonly #zmenu:not([hidden]) { display:block; position:fixed; z-index:5; left:12px; top:var(--menu-top,53px); width:min(310px,calc(100vw - 24px)); max-height:calc(100% - var(--menu-top,53px) - 12px); overflow:auto; background:var(--card); padding:15px; border:1px solid var(--line); border-radius:8px; }
   #zmenu h2 { font-size:17px; margin:0 0 8px; } #zmenu h3 { font-size:13px; margin:14px 0 4px; }
   body.zombieonly #leaveView { left:auto; right:12px; }
-  body.zombieonly #gameStats { top:55px; }
+  body.zombieonly #gameStats { top:var(--menu-top,55px); }
   body.film #leaveFilm, body.film .filmtitle { display: block; }
   body.film .caption { max-width: min(900px, calc(100% - 60px)); font-size: 17px; }
   .hint { position: fixed; right: 12px; bottom: 10px; color: var(--muted); font-size: 11px; z-index: 2; }
@@ -1852,7 +1851,7 @@ $("layout").onchange = () => { state.layout = $("layout").value; buildFurniture(
 // ---------- Kameravyer
 const VIEWS = {
   "Busshållplats och kyrka": { pos: [-9, 20, 19], target: [35, 4, 43] },
-  "Sydväst": { pos: [-19, 8, 30], target: [4, 1.5, 12] },
+  "Sydväst": { pos: [-30, 25, 34], target: [5, 1.5, 13] },
   "Nordost": { pos: [30, 11, -12], target: [5, 1.5, 11] },
   "Södra gaveln (som fotot)": { pos: [4.07, 1.6, 36], target: [4.07, 3.3, 21], fov: 46 },
   "Nordväst (som det gamla fotot)": { pos: [-9, 1.7, -7], target: [-0.5, 2.4, 9] },
@@ -2671,6 +2670,10 @@ if (document.body.classList.contains("zombieonly")) {
   }
   addAction("filmChoices", "Vägen till lokalen", () => showInstruction("rundtur"));
   addAction("filmChoices", "Kaffe och te", () => showInstruction("kaffe"));
+  for (const team of ["solid", "liquid", "plasma", "heavy"]) {
+    const name = choice.querySelector(`option[value="${team}"]`).text;
+    addAction("houseActions", name, () => showInstruction(team)).title = "Visa instruktioner för " + name;
+  }
   function playTeam(team) {
     choice.value = team;
     listModes();
@@ -2703,6 +2706,10 @@ if (document.body.classList.contains("zombieonly")) {
     settings.setAttribute("aria-expanded", String(open));
     if (open) { refreshTeamControls(); if (flying) releaseMouse(); }
   }
+  new ResizeObserver(() => {
+    const bottom = $("houseActions").getBoundingClientRect().bottom;
+    document.body.style.setProperty("--menu-top", (bottom + 6) + "px");
+  }).observe($("houseActions"));
   settings.onclick = () => toggleSettings(menu.hidden);
   for (const [key, id] of Object.entries(KEYS)) {
     if (key === "trees") continue;
