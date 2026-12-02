@@ -58,8 +58,13 @@
   /* fliken Zombiespel (#zombiespel): bara en startmeny, ingen panel */
   body.zombieonly .panel, body.zombieonly .hint { display: none !important; }
   #houseActions, #zmenu { display:none; }
-  body.zombieonly #houseActions { display:flex; gap:6px; position:fixed; z-index:6; top:12px; left:12px; }
-  #houseActions .btn { padding:8px 14px; }
+  body.zombieonly #houseActions { display:flex; flex-wrap:wrap; max-width:calc(100vw - 24px); gap:6px; position:fixed; z-index:6; top:12px; left:12px; }
+  #houseActions .btn { padding:8px 10px; }
+  @media (max-width:480px) {
+    body.zombieonly #houseActions { display:grid; grid-template-columns:auto auto; }
+    body.zombieonly #zmenu:not([hidden]) { top:90px; max-height:calc(100% - 102px); }
+    body.free-pointer #leaveView { top:auto; bottom:12px; }
+  }
   body:has(#gameHud:not([hidden])) #zPlay { display:none; }
   body.zombieonly #zmenu:not([hidden]) { display:block; position:fixed; z-index:5; left:12px; top:53px; width:min(310px,calc(100vw - 24px)); max-height:calc(100% - 65px); overflow:auto; background:var(--card); padding:15px; border:1px solid var(--line); border-radius:8px; }
   #zmenu h2 { font-size:17px; margin:0 0 8px; } #zmenu h3 { font-size:13px; margin:14px 0 4px; }
@@ -162,6 +167,7 @@
 <div class="tip" id="tip"></div>
 <div id="houseActions">
   <button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Meny</button>
+  <button id="zWalk" class="btn">Gå runt i huset</button><button id="zFly" class="btn">Flyg fritt</button>
   <button id="zPlay" class="btn">Spela zombiespelet</button>
 </div>
 <section id="zmenu" aria-label="Meny" hidden>
@@ -181,8 +187,8 @@
     <label>Aktivitet<select id="teamMode"></select></label>
     <button class="btn" id="teamStart">Visa aktiviteten</button>
   </details>
-  <details name="houseMenu"><summary>Utforska huset och tomten</summary>
-    <div class="actionList"><button id="zWalk" class="btn">Gå runt i huset</button><button id="zFly" class="btn">Flyg fritt</button><button id="zOverview" class="btn">Visa huset utifrån</button><button id="zGround" class="btn">Visa busshållplatsen och kyrkan</button></div>
+  <details name="houseMenu"><summary>Välj utsiktspunkt</summary>
+    <div class="actionList"><button id="zOverview" class="btn">Visa huset utifrån</button><button id="zGround" class="btn">Visa busshållplatsen och kyrkan</button></div>
   </details>
   <details name="houseMenu"><summary>Visa eller dölj delar av huset</summary><div id="houseLayers"></div></details>
 </section>
