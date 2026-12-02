@@ -63,12 +63,16 @@ export function makeTourGround({ THREE, HM, V2, GROUND: gy, box, std, canvasTex,
     }
   }
   const px = 17.5, pz = churchRoadEdge + 2;  // På gräsremsan bredvid infarten.
-  box(env, px-.035, gy, pz-.035, px+.035, gy+2.35, pz+.035, HM.stone);
+  box(env, px-.035, gy, pz-.035, px+.035, gy+1.66, pz+.035, HM.stone);
   const ptex = canvasTex(128,128,(g,w,h) => {
     g.fillStyle="#235795"; g.fillRect(0,0,w,h); g.fillStyle="#fff"; g.font="bold 106px sans-serif"; g.textAlign="center"; g.fillText("P",w/2,104);
   },1,1);
-  const pSign = new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),new THREE.MeshBasicMaterial({map:ptex,side:THREE.DoubleSide}));
-  pSign.position.set(px,gy+2,pz); pSign.rotation.y=-2.2; env.add(pSign);
+  const signEdge = std(0x9ca5aa), signFace = new THREE.MeshBasicMaterial({map:ptex});
+  const pSign = new THREE.Mesh(new THREE.BoxGeometry(.72,.72,.045),
+    [signEdge,signEdge,signEdge,signEdge,signFace,signFace]);
+  pSign.position.set(px,gy+2,pz);
+  pSign.rotation.y = Math.PI; // Läsbar från vägen och inifrån parkeringen.
+  env.add(pSign);
   const bench = (x,z) => {
     box(env,x-0.8,gy+0.39,z-0.2,x+0.8,gy+0.47,z+0.2,HM.fence);
     for(const side of [-.6,.6]) box(env,x+side-.06,gy,z-.14,x+side+.06,gy+.4,z+.14,HM.stone);
