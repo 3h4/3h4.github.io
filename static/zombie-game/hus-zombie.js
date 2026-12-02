@@ -152,8 +152,13 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     emitter.removeFromParent();beam.removeFromParent();beam.visible=false;
     actors.clear();actors.removeFromParent();enemies.length=nodes.length=0;lastCell=null;
   }
+  function showWeapon(visible) {
+    emitter.visible = visible;
+    reticle.hidden = !visible;
+    if (!visible) { flash = 0; beam.visible = false; reticle.textContent = "+"; reticle.style.color = ""; }
+  }
   function shoot() {
-    if(!active || cooldown>0)return;
+    if(!active || !emitter.visible || cooldown>0)return;
     cooldown=0.18;flash=0.12;
     scene.updateMatrixWorld(true); camera.updateMatrixWorld();
     ray.setFromCamera(new T.Vector2(),camera);ray.far=22;
@@ -214,5 +219,5 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     }
     if(!enemies.length && !remaining){wave++;remaining=Math.min(3+wave,12);spawnTimer=1.4;display();}
   }
-  return {get active(){return active;},start,stop,update,shoot,rebuild,toggleSound};
+  return {get active(){return active;},start,stop,update,shoot,rebuild,toggleSound,showWeapon};
 }

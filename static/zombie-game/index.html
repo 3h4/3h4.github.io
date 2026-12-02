@@ -208,7 +208,7 @@ import { mergeGeometries } from "three/addons/BufferGeometryUtils.js";
 import { FILMS } from "./filmmanus.js";
 import { teamMission } from "./teamuppdrag.js";
 import { makeTourGround } from "./film-omgivning.js";
-import { zombieGame } from "./hus-zombie.js";
+import { zombieGame } from "./hus-zombie.js?bil=2";
 import { buildKitchen, hallEntrance } from "./kok-modell.js";   // köket, hallen, WC och trappkorridoren (samma som i 3D köket)
 import { kitchenStages } from "./kok-stadier.js";               // stadierna A–G i köket och hallen (samma som i 3D köket)
 import { salInstructions } from "./hus-instruktioner.js?team=1";
@@ -2765,7 +2765,14 @@ document.addEventListener("pointerlockchange", () => {
   }
 });
 document.addEventListener("mousemove", e => {
-  if (!flying || drivingCar || pointerFree || photo.open || (document.pointerLockElement !== canvas && !(e.buttons & 1))) return;
+  if (!flying || pointerFree || photo.open || (document.pointerLockElement !== canvas && !(e.buttons & 1))) return;
+  if (drivingCar) {
+    carLookYaw -= e.movementX * .003;
+    carElevation = THREE.MathUtils.clamp(carElevation + e.movementY * .003, -.12, 1.25);
+    updateDrivingCamera();
+    invalidate();
+    return;
+  }
   angles.y -= e.movementX * 0.002;
   angles.x = THREE.MathUtils.clamp(angles.x - e.movementY * 0.002, -Math.PI / 2, Math.PI / 2);
   camera.quaternion.setFromEuler(angles);
@@ -3013,7 +3020,7 @@ function walkGround(x,z,foot,stepUp=0.24,stepDown=0.32,player=false,fromX,fromZ)
   return ground;
 }
 const freeWalking = document.body.classList.contains("zombieonly");
-let drivingCar = null, drivingSpeed = 0;
+let drivingCar = null, drivingSpeed = 0, steering = 0, carLookYaw = 0, carElevation = .30;
 const carPoint = new THREE.Vector3();
 function nearbyCar() {
   let nearestCar = null, distance = 3.25;
@@ -3026,6 +3033,8 @@ function nearbyCar() {
 }
 function enterCar(car) {
   drivingCar = car;
+  game.showWeapon(false);
+  carLookYaw = steering = 0; carElevation = .30;
   G.env.attach(car);
   drivingSpeed = jumpHeight = jumpSpeed = 0;
   pauseCameraInput();
@@ -3035,17 +3044,46 @@ function leaveCar() {
   camera.position.copy(drivingCar.localToWorld(carPoint.set(0,1.65,1.55)));
   angles.setFromQuaternion(camera.quaternion,"YXZ");
   drivingCar = null; drivingSpeed = 0;
+  game.showWeapon(true);
   pauseCameraInput(); buildWalkGrid(); invalidate(true);
+}
+// Rektanglar i husets planritning. Testa både husets och bilens axlar så även hörnen träffar.
+const buildingFootprints = [
+  [XW, XE, ZN, ZS], [XWS, XW, westAnnexStart-T, ZS],
+  [PX0-.2, XWS, PORCH.z0, PORCH.z1], [WING.x0, WING.x1, WING.z0, WING.z1]
+];
+function hitsHouse(x,z,yaw) {
+  const c=Math.cos(yaw), s=Math.sin(yaw), ac=Math.abs(c), as=Math.abs(s);
+  const length=2.12, width=.90;
+  return buildingFootprints.some(([x0,x1,z0,z1]) => {
+    const dx=x-(x0+x1)/2, dz=z-(z0+z1)/2, w=(x1-x0)/2, h=(z1-z0)/2;
+    return Math.abs(dx)<=w+length*ac+width*as && Math.abs(dz)<=h+length*as+width*ac &&
+      Math.abs(c*dx-s*dz)<=length+w*ac+h*as && Math.abs(s*dx+c*dz)<=width+w*as+h*ac;
+  });
+}
+function updateDrivingCamera() {
+  const reach=5.6*Math.cos(carElevation);
+  camera.position.copy(drivingCar.localToWorld(carPoint.set(-reach*Math.cos(carLookYaw),
+    1.1+5.6*Math.sin(carElevation), reach*Math.sin(carLookYaw))));
+  camera.lookAt(drivingCar.localToWorld(carPoint.set(0,1.1,0)));
 }
 function drive(dt) {
   const throttle = Number(keys.has("KeyW")) - Number(keys.has("KeyS"));
   const steer = Number(keys.has("KeyA")) - Number(keys.has("KeyD"));
   const target = throttle < 0 ? -5 : throttle * 12;
-  drivingSpeed += THREE.MathUtils.clamp(target-drivingSpeed,-10*dt,10*dt);
-  drivingCar.rotation.y += steer * THREE.MathUtils.clamp(drivingSpeed/4,-1,1) * 1.65 * dt;
-  drivingCar.translateX(drivingSpeed * dt);
-  camera.position.copy(drivingCar.localToWorld(carPoint.set(-5.4,2.7,0)));
-  camera.lookAt(drivingCar.localToWorld(carPoint.set(3.2,1.05,0)));
+  const braking = drivingSpeed * throttle < 0;
+  const accel = braking ? 10 : throttle ? 4.2 : 1.2 + .03*drivingSpeed**2;
+  drivingSpeed += THREE.MathUtils.clamp(target-drivingSpeed,-accel*dt,accel*dt);
+  steering = THREE.MathUtils.damp(steering, steer * .52, 6, dt);
+  const distance=drivingSpeed*dt, steps=Math.max(1,Math.ceil(Math.abs(distance)/.15));
+  const step=distance/steps, turn=step*Math.tan(steering)/2.73;
+  for(let i=0;i<steps;i++) {
+    const car=drivingCar, yaw=car.rotation.y, mid=yaw+turn/2;
+    const x=car.position.x+step*Math.cos(mid), z=car.position.z-step*Math.sin(mid);
+    if(hitsHouse(x,z,yaw+turn)) { drivingSpeed=0; break; }
+    car.position.x=x; car.position.z=z; car.rotation.y=yaw+turn;
+  }
+  updateDrivingCamera();
   invalidate(true);
 }
 function updateCarHint() {
@@ -3053,7 +3091,7 @@ function updateCarHint() {
   const visible = freeWalking && walking && !pointerFree && (drivingCar || nearbyCar());
   hint.hidden = !visible;
   if (visible) {
-    const text = drivingCar ? "W/S kör och backar · A/D styr · E kliv ur" : "E · Sätt dig i bilen";
+    const text = drivingCar ? "W/S kör och backar · A/D styr · Musen styr kameran · E kliv ur" : "E · Sätt dig i bilen";
     if (hint.textContent !== text) hint.textContent = text;
   }
 }
