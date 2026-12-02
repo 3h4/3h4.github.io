@@ -171,11 +171,13 @@
 </div>
 <section id="zmenu" aria-label="Meny" hidden>
   <h2>Vad vill du göra?</h2>
+  <h3>Teamens instruktionsfilmer</h3>
+  <div class="actionList" id="teamInstructions"></div>
   <div id="activeTeam" hidden><span id="teamStatus" role="status"></span> <button class="btn" id="teamStop">Avsluta</button></div>
   <details name="houseMenu"><summary>Spela ett teamuppdrag</summary>
     <div class="actionList" id="missionChoices"></div>
   </details>
-  <details name="houseMenu"><summary>Se en instruktionsfilm</summary>
+  <details name="houseMenu"><summary>Övriga instruktionsfilmer</summary>
     <div class="actionList" id="filmChoices"></div>
   </details>
   <details name="houseMenu" id="teamPanel"><summary>Visa ett team i huset</summary>
@@ -2666,13 +2668,12 @@ if (document.body.classList.contains("zombieonly")) {
   for (const option of choice.options) {
     const team = option.value;
     addAction("missionChoices", tasks[team] + " · " + option.text, () => playTeam(team)).value = team;
-    addAction("filmChoices", option.text, () => showInstruction(team));
   }
   addAction("filmChoices", "Vägen till lokalen", () => showInstruction("rundtur"));
   addAction("filmChoices", "Kaffe och te", () => showInstruction("kaffe"));
   for (const team of ["solid", "liquid", "plasma", "heavy"]) {
     const name = choice.querySelector(`option[value="${team}"]`).text;
-    addAction("houseActions", name, () => showInstruction(team)).title = "Visa instruktioner för " + name;
+    addAction("teamInstructions", name, () => showInstruction(team)).title = "Visa instruktioner för " + name;
   }
   function playTeam(team) {
     choice.value = team;
