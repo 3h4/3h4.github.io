@@ -175,7 +175,26 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     reticle.style.color=enemy?"#abff81":"#82faff";reticle.textContent=enemy?"×":"✧";
     tone(670,95,0.14,0.085,"triangle");
     if(enemy)tone(230,65,0.21,0.06,"sawtooth");
-    if(enemy){actors.remove(enemy.group);enemies.splice(enemies.indexOf(enemy),1);score++;display();}
+    if(enemy) defeat(enemies.indexOf(enemy));
+  }
+  function defeat(index) {
+    actors.remove(enemies[index].group);
+    enemies.splice(index,1);
+    score++;
+    display();
+  }
+  function hitWithCar(car) {
+    if (!active) return;
+    const c = Math.cos(car.rotation.y), s = Math.sin(car.rotation.y);
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const pos = enemies[i].group.position;
+      const height = pos.y - car.position.y;
+      if (height > 1.45 || height + 1.66 < .25) continue;
+      const dx = pos.x - car.position.x, dz = pos.z - car.position.z;
+      const beyondEnd = Math.max(0, Math.abs(dx*c - dz*s) - 2.12);
+      const beyondSide = Math.max(0, Math.abs(dx*s + dz*c) - .9);
+      if (beyondEnd*beyondEnd + beyondSide*beyondSide <= .22**2) defeat(i);
+    }
   }
   function update(dt) {
     cooldown=Math.max(0,cooldown-dt);immunity=Math.max(0,immunity-dt);
@@ -219,5 +238,5 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     }
     if(!enemies.length && !remaining){wave++;remaining=Math.min(3+wave,12);spawnTimer=1.4;display();}
   }
-  return {get active(){return active;},start,stop,update,shoot,rebuild,toggleSound,showWeapon};
+  return {get active(){return active;},start,stop,update,shoot,rebuild,toggleSound,showWeapon,hitWithCar};
 }
