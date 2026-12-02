@@ -2992,7 +2992,7 @@ function walkGround(x,z,foot,stepUp=0.24,stepDown=0.32,player=false,fromX,fromZ)
     if (y > foot+rise || y < foot-stepDown || y <= ground) continue;
     if (tri.containsPoint(walkProbe.set(x,y,z))) ground = y;
   }
-  if (player && freeWalking) return Number.isFinite(ground) ? ground : GROUND;
+  if (player && freeWalking && !Number.isFinite(ground)) ground = GROUND;
   if (!Number.isFinite(ground)) return;
   if(player && ground<foot-0.02) {
     for(const {tri,normal:n,bottom,top} of faces) {
