@@ -58,8 +58,13 @@
   /* fliken Zombiespel (#zombiespel): bara en startmeny, ingen panel */
   body.zombieonly .panel, body.zombieonly .hint { display: none !important; }
   #houseActions, #zmenu { display:none; }
-  body.zombieonly #houseActions { display:flex; gap:6px; position:fixed; z-index:6; top:12px; left:12px; }
-  #houseActions .btn { padding:8px 14px; }
+  body.zombieonly #houseActions { display:flex; flex-wrap:wrap; max-width:calc(100vw - 24px); gap:6px; position:fixed; z-index:6; top:12px; left:12px; }
+  #houseActions .btn { padding:8px 10px; }
+  @media (max-width:480px) {
+    body.zombieonly #houseActions { display:grid; grid-template-columns:auto auto; }
+    body.zombieonly #zmenu:not([hidden]) { top:90px; max-height:calc(100% - 102px); }
+    body.free-pointer #leaveView { top:auto; bottom:12px; }
+  }
   body:has(#gameHud:not([hidden])) #zPlay { display:none; }
   body.zombieonly #zmenu:not([hidden]) { display:block; position:fixed; z-index:5; left:12px; top:53px; width:min(310px,calc(100vw - 24px)); max-height:calc(100% - 65px); overflow:auto; background:var(--card); padding:15px; border:1px solid var(--line); border-radius:8px; }
   #zmenu h2 { font-size:17px; margin:0 0 8px; } #zmenu h3 { font-size:13px; margin:14px 0 4px; }
@@ -150,6 +155,7 @@
   <p class="note">Rummen (salen, scenen, hallen, köket, WC och trappan) har mått från planritningen, och köket och hallen är samma modell som i fliken 3D köket. Ytterväggar, tak, övervåningen, entréns indelning, bakingången, möbelrummets flygel och uthuset är uppskattade från fotona och flygbilden. Räkna med flera decimeters fel där.</p>
 </div>
 <output id="missionHud" hidden style="position:fixed;bottom:36px;left:50%;transform:translateX(-50%);z-index:4;background:#183737;color:white;padding:8px 14px;border-radius:6px;pointer-events:none;text-align:center"></output>
+<div id="carHint" hidden style="position:fixed;top:88px;left:12px;z-index:3;background:#183737;color:white;padding:7px 10px;border-radius:6px;pointer-events:none"></div>
 <div id="gameHud" hidden><b id="gameStats"></b><div id="reticle">+</div></div>
 <dialog id="cameraPhoto" style="max-width:92vw;border:0;border-radius:8px;padding:12px">
   <img alt="Bild från 3D-kameran" style="display:block;max-width:86vw;max-height:70vh;margin-bottom:10px">
@@ -161,6 +167,7 @@
 <div class="tip" id="tip"></div>
 <div id="houseActions">
   <button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Meny</button>
+  <button id="zWalk" class="btn">Gå runt i huset</button><button id="zFly" class="btn">Flyg fritt</button>
   <button id="zPlay" class="btn">Spela zombiespelet</button>
 </div>
 <section id="zmenu" aria-label="Meny" hidden>
@@ -180,8 +187,8 @@
     <label>Aktivitet<select id="teamMode"></select></label>
     <button class="btn" id="teamStart">Visa aktiviteten</button>
   </details>
-  <details name="houseMenu"><summary>Utforska huset och tomten</summary>
-    <div class="actionList"><button id="zWalk" class="btn">Gå runt i huset</button><button id="zFly" class="btn">Flyg fritt</button><button id="zOverview" class="btn">Visa huset utifrån</button><button id="zGround" class="btn">Visa busshållplatsen och kyrkan</button></div>
+  <details name="houseMenu"><summary>Välj utsiktspunkt</summary>
+    <div class="actionList"><button id="zOverview" class="btn">Visa huset utifrån</button><button id="zGround" class="btn">Visa busshållplatsen och kyrkan</button></div>
   </details>
   <details name="houseMenu"><summary>Visa eller dölj delar av huset</summary><div id="houseLayers"></div></details>
 </section>
@@ -201,7 +208,7 @@ import { mergeGeometries } from "three/addons/BufferGeometryUtils.js";
 import { FILMS } from "./filmmanus.js";
 import { teamMission } from "./teamuppdrag.js";
 import { makeTourGround } from "./film-omgivning.js";
-import { zombieGame } from "./hus-zombie.js";
+import { zombieGame } from "./hus-zombie.js?bil=2";
 import { buildKitchen, hallEntrance } from "./kok-modell.js";   // köket, hallen, WC och trappkorridoren (samma som i 3D köket)
 import { kitchenStages } from "./kok-stadier.js";               // stadierna A–G i köket och hallen (samma som i 3D köket)
 import { salInstructions } from "./hus-instruktioner.js?team=1";
@@ -2530,7 +2537,7 @@ $("leaveView").onclick = stopFlight;
 canvas.addEventListener("pointerdown", e => {
   if (!flying || e.button !== 0 || photo.open) return;
   if (pointerFree) { captureMouse(); return; }
-  if (game.active) game.shoot();
+  if (game.active && !drivingCar) game.shoot();
 });
 canvas.tabIndex = -1;
 function flightHint() {
@@ -2547,6 +2554,8 @@ function stopRoomTeam() {
   stopFilm(); setStage(stage); $("speed").value = speed;
 }
 function stopFlight() {
+  if (drivingCar) leaveCar();
+  $("carHint").hidden = true;
   if (!flying) return;
   stopRoomTeam();
   game.stop();
@@ -2757,6 +2766,13 @@ document.addEventListener("pointerlockchange", () => {
 });
 document.addEventListener("mousemove", e => {
   if (!flying || pointerFree || photo.open || (document.pointerLockElement !== canvas && !(e.buttons & 1))) return;
+  if (drivingCar) {
+    carLookYaw -= e.movementX * .003;
+    carElevation = THREE.MathUtils.clamp(carElevation + e.movementY * .003, -.12, 1.25);
+    updateDrivingCamera();
+    invalidate();
+    return;
+  }
   angles.y -= e.movementX * 0.002;
   angles.x = THREE.MathUtils.clamp(angles.x - e.movementY * 0.002, -Math.PI / 2, Math.PI / 2);
   camera.quaternion.setFromEuler(angles);
@@ -2809,7 +2825,13 @@ addEventListener("keydown", e => {
     return;
   }
   if(e.code==="KeyP" && !e.repeat){e.preventDefault();saveCameraImage();return;}
-  if (walking && e.code === "Space" && !e.repeat && jumpHeight === 0 && jumpSpeed === 0) jumpSpeed=5.15;
+  if (walking && freeWalking && e.code === "KeyE" && !e.repeat) {
+    if (drivingCar) { leaveCar(); return; }
+    const car = nearbyCar();
+    if (car) { enterCar(car); return; }
+  }
+  if (drivingCar && !flightKeys.has(e.code)) return;
+  if (!drivingCar && walking && e.code === "Space" && !e.repeat && jumpHeight === 0 && jumpSpeed === 0) jumpSpeed=5.15;
   if(game.active && e.code==="KeyM" && !e.repeat){game.toggleSound();return;}
   if (game.active && e.code === "KeyF") { e.preventDefault(); game.shoot(); return; }
   if (mission && e.code === "KeyR" && !e.repeat) { mission.interact(); invalidate(); return; }
@@ -2944,7 +2966,7 @@ function walkStep(dx,dz) {
 }
 function walkGround(x,z,foot,stepUp=0.24,stepDown=0.32,player=false,fromX,fromZ) {
   const faces = walkCells.get(cellKey(x,z));
-  if (!faces) return;
+  if (!faces) return player && freeWalking ? GROUND : undefined;
   let ground = -Infinity;
   for (const {tri,normal:n,bottom,top,supports,seat} of faces) {
     const rise=stepUp;
@@ -2953,6 +2975,7 @@ function walkGround(x,z,foot,stepUp=0.24,stepDown=0.32,player=false,fromX,fromZ)
     if (y > foot+rise || y < foot-stepDown || y <= ground) continue;
     if (tri.containsPoint(walkProbe.set(x,y,z))) ground = y;
   }
+  if (player && freeWalking) return Number.isFinite(ground) ? ground : GROUND;
   if (!Number.isFinite(ground)) return;
   if(player && ground<foot-0.02) {
     for(const {tri,normal:n,bottom,top} of faces) {
@@ -2995,6 +3018,82 @@ function walkGround(x,z,foot,stepUp=0.24,stepDown=0.32,player=false,fromX,fromZ)
     }
   }
   return ground;
+}
+const freeWalking = document.body.classList.contains("zombieonly");
+let drivingCar = null, drivingSpeed = 0, steering = 0, carLookYaw = 0, carElevation = .30;
+const carPoint = new THREE.Vector3();
+function nearbyCar() {
+  let nearestCar = null, distance = 3.25;
+  for (const car of driveableCars) {
+    if (!shown(car)) continue;
+    const d = car.getWorldPosition(carPoint).distanceTo(camera.position);
+    if (d < distance) { nearestCar = car; distance = d; }
+  }
+  return nearestCar;
+}
+function enterCar(car) {
+  drivingCar = car;
+  game.showWeapon(false);
+  carLookYaw = steering = 0; carElevation = .30;
+  G.env.attach(car);
+  drivingSpeed = jumpHeight = jumpSpeed = 0;
+  pauseCameraInput();
+  drive(0);
+}
+function leaveCar() {
+  camera.position.copy(drivingCar.localToWorld(carPoint.set(0,1.65,1.55)));
+  angles.setFromQuaternion(camera.quaternion,"YXZ");
+  drivingCar = null; drivingSpeed = 0;
+  game.showWeapon(true);
+  pauseCameraInput(); buildWalkGrid(); invalidate(true);
+}
+// Rektanglar i husets planritning. Testa både husets och bilens axlar så även hörnen träffar.
+const buildingFootprints = [
+  [XW, XE, ZN, ZS], [XWS, XW, westAnnexStart-T, ZS],
+  [PX0-.2, XWS, PORCH.z0, PORCH.z1], [WING.x0, WING.x1, WING.z0, WING.z1]
+];
+function hitsHouse(x,z,yaw) {
+  const c=Math.cos(yaw), s=Math.sin(yaw), ac=Math.abs(c), as=Math.abs(s);
+  const length=2.12, width=.90;
+  return buildingFootprints.some(([x0,x1,z0,z1]) => {
+    const dx=x-(x0+x1)/2, dz=z-(z0+z1)/2, w=(x1-x0)/2, h=(z1-z0)/2;
+    return Math.abs(dx)<=w+length*ac+width*as && Math.abs(dz)<=h+length*as+width*ac &&
+      Math.abs(c*dx-s*dz)<=length+w*ac+h*as && Math.abs(s*dx+c*dz)<=width+w*as+h*ac;
+  });
+}
+function updateDrivingCamera() {
+  const reach=5.6*Math.cos(carElevation);
+  camera.position.copy(drivingCar.localToWorld(carPoint.set(-reach*Math.cos(carLookYaw),
+    1.1+5.6*Math.sin(carElevation), reach*Math.sin(carLookYaw))));
+  camera.lookAt(drivingCar.localToWorld(carPoint.set(0,1.1,0)));
+}
+function drive(dt) {
+  const throttle = Number(keys.has("KeyW")) - Number(keys.has("KeyS"));
+  const steer = Number(keys.has("KeyA")) - Number(keys.has("KeyD"));
+  const target = throttle < 0 ? -5 : throttle * 12;
+  const braking = drivingSpeed * throttle < 0;
+  const accel = braking ? 10 : throttle ? 4.2 : 1.2 + .03*drivingSpeed**2;
+  drivingSpeed += THREE.MathUtils.clamp(target-drivingSpeed,-accel*dt,accel*dt);
+  steering = THREE.MathUtils.damp(steering, steer * .52, 6, dt);
+  const distance=drivingSpeed*dt, steps=Math.max(1,Math.ceil(Math.abs(distance)/.15));
+  const step=distance/steps, turn=step*Math.tan(steering)/2.73;
+  for(let i=0;i<steps;i++) {
+    const car=drivingCar, yaw=car.rotation.y, mid=yaw+turn/2;
+    const x=car.position.x+step*Math.cos(mid), z=car.position.z-step*Math.sin(mid);
+    if(hitsHouse(x,z,yaw+turn)) { drivingSpeed=0; break; }
+    car.position.x=x; car.position.z=z; car.rotation.y=yaw+turn;
+  }
+  updateDrivingCamera();
+  invalidate(true);
+}
+function updateCarHint() {
+  const hint = $("carHint");
+  const visible = freeWalking && walking && !pointerFree && (drivingCar || nearbyCar());
+  hint.hidden = !visible;
+  if (visible) {
+    const text = drivingCar ? "W/S kör och backar · A/D styr · Musen styr kameran · E kliv ur" : "E · Sätt dig i bilen";
+    if (hint.textContent !== text) hint.textContent = text;
+  }
 }
 function moveFlight(dt) {
   velocity.set(keys.has("KeyD") - keys.has("KeyA"), 0, keys.has("KeyS") - keys.has("KeyW"));
@@ -3048,7 +3147,11 @@ controls.addEventListener("change", () => invalidate());
 
 // ---------- Start
 for (const k of ["shell", "inner", "roof", "upper"]) mergeStatic(G[k]);
-mergeStatic(G.env, new Set([G.trees, G.ut])); mergeStatic(G.trees); mergeStatic(G.ut); mergeStatic(K.room);
+const driveableCars = new Set();
+G.env.traverse(o => { if (o.name === "Parkerad bil") driveableCars.add(o); });
+mergeStatic(G.env, new Set([G.trees, G.ut, ...driveableCars])); mergeStatic(G.trees);
+for (const car of driveableCars) mergeStatic(car);
+mergeStatic(G.ut, driveableCars); mergeStatic(K.room);
 buildFurniture($("layout").value);
 { let k = ""; try { k = localStorage.getItem("hus3d-stadium") || ""; } catch {} setStage(KS.ALTS[k] ? k : ""); }   // köksstadiet som valdes sist
 scene.updateMatrixWorld(true);
@@ -3099,6 +3202,7 @@ renderer.domElement.addEventListener("pointerleave", () => { tip.style.display =
 // Strålen prövas bara mot nät: etiketterna är sprites, och en sprite utan kamera i strålen kastar ett fel som stoppar hela ritloopen.
 const crouchRay = new THREE.Raycaster(), UPV = new THREE.Vector3(0, 1, 0), crouchFrom = new THREE.Vector3();
 function crouchOffset() {
+  if (drivingCar) return 0;
   if (!crouchMeshes) { crouchMeshes = []; for (const g of [G.roof, upperCeiling, G.upper, G.inner, G.shell]) g.traverse(o => { if (o.isMesh) crouchMeshes.push(o); }); }
   const p = camera.position, feet = p.y - 1.65;
   crouchRay.set(crouchFrom.set(p.x, feet + 0.9, p.z), UPV); crouchRay.far = 0.9;
@@ -3117,11 +3221,13 @@ function fitNear() {
 }
 renderer.setAnimationLoop(() => {
   const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
+  updateCarHint();
   if (photo.open || (flying && (!document.hasFocus() || pointerFree))) {
     if (needsRender) { needsRender = false; fitNear(); renderer.render(scene, camera); }
     return;
   }
-  if (flying && (keys.size || walkVelocity.lengthSq())) moveFlight(dt);
+  if (drivingCar) drive(dt);
+  else if (flying && (keys.size || walkVelocity.lengthSq())) moveFlight(dt);
   if (walking && (jumpHeight || jumpSpeed)) {
     const base=camera.position.y-jumpHeight;
     let next=Math.max(0,jumpHeight+jumpSpeed*dt-6*dt*dt);
