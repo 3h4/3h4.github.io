@@ -3172,17 +3172,18 @@ scene.updateMatrixWorld(true);
 scene.traverse(o => { if (o.isSprite) { o.material.depthTest = true; sprites.push([o, o.getWorldPosition(V3(0, 0, 0)).y]); } });   // etiketter skyms av tak och väggar
 applyClip(scene);
 apply();
+const pageReloaded = performance.getEntriesByType("navigation")[0]?.type === "reload";
 goView("Sydväst", true);
 // adressen kan välja läge och vy, t.ex. hus-3d.html#preset=Utan tak&view=Salen mot scenen
 { const h = new URLSearchParams(decodeURIComponent(location.hash.slice(1)));
   if (PRESETS[h.get("preset")]) { Object.assign(state, PRESETS[h.get("preset")].set); apply(); }
-  if (VIEWS[h.get("view")]) goView(h.get("view"), true);
+  if (!pageReloaded && VIEWS[h.get("view")]) goView(h.get("view"), true);
   if (h.get("stage") !== null && (KS.ALTS[h.get("stage")] || h.get("stage") === "")) setStage(h.get("stage"));
   if (FILM.SCENARIOS[h.get("film")]) {   // #film=solid&t=120: filmen står stilla vid den tiden (för kontrollbilder)
     $("scenario").value = h.get("film"); showScenarioInfo(); if (h.get("t")) $("followCam").checked = false;
     if (startFilm(h.get("film"), false)) { film.t = +(h.get("t") || 0); filmFrame(true); }
   }
-  if (h.get("cam")) {   // fri kamera för kontrollbilder: #cam=x,y,z,tx,ty,tz[,fov]
+  if (!pageReloaded && h.get("cam")) {   // fri kamera för kontrollbilder: #cam=x,y,z,tx,ty,tz[,fov]
     const [x, y, z, tx, ty, tz, fov] = h.get("cam").split(",").map(Number);
     camera.fov = fov || 60; camera.updateProjectionMatrix(); camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update(); invalidate();
   } }
@@ -3191,7 +3192,7 @@ goView("Sydväst", true);
 const tip = $("tip"), ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 let hoverEv = null;
-restoreFlightPose();
+if (!pageReloaded) restoreFlightPose();
 renderer.domElement.addEventListener("pointermove", e => {
   if (flying || e.buttons) { tip.style.display = "none"; hoverEv = null; return; }   // ingen musruta medan man drar
   if (!hoverEv) requestAnimationFrame(hover);
