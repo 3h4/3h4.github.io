@@ -150,6 +150,7 @@
   <p class="note">Rummen (salen, scenen, hallen, köket, WC och trappan) har mått från planritningen, och köket och hallen är samma modell som i fliken 3D köket. Ytterväggar, tak, övervåningen, entréns indelning, bakingången, möbelrummets flygel och uthuset är uppskattade från fotona och flygbilden. Räkna med flera decimeters fel där.</p>
 </div>
 <output id="missionHud" hidden style="position:fixed;bottom:36px;left:50%;transform:translateX(-50%);z-index:4;background:#183737;color:white;padding:8px 14px;border-radius:6px;pointer-events:none;text-align:center"></output>
+<div id="carHint" hidden style="position:fixed;top:88px;left:12px;z-index:3;background:#183737;color:white;padding:7px 10px;border-radius:6px;pointer-events:none"></div>
 <div id="gameHud" hidden><b id="gameStats"></b><div id="reticle">+</div></div>
 <dialog id="cameraPhoto" style="max-width:92vw;border:0;border-radius:8px;padding:12px">
   <img alt="Bild från 3D-kameran" style="display:block;max-width:86vw;max-height:70vh;margin-bottom:10px">
@@ -2530,7 +2531,7 @@ $("leaveView").onclick = stopFlight;
 canvas.addEventListener("pointerdown", e => {
   if (!flying || e.button !== 0 || photo.open) return;
   if (pointerFree) { captureMouse(); return; }
-  if (game.active) game.shoot();
+  if (game.active && !drivingCar) game.shoot();
 });
 canvas.tabIndex = -1;
 function flightHint() {
@@ -2547,6 +2548,8 @@ function stopRoomTeam() {
   stopFilm(); setStage(stage); $("speed").value = speed;
 }
 function stopFlight() {
+  if (drivingCar) leaveCar();
+  $("carHint").hidden = true;
   if (!flying) return;
   stopRoomTeam();
   game.stop();
@@ -2756,7 +2759,7 @@ document.addEventListener("pointerlockchange", () => {
   }
 });
 document.addEventListener("mousemove", e => {
-  if (!flying || pointerFree || photo.open || (document.pointerLockElement !== canvas && !(e.buttons & 1))) return;
+  if (!flying || drivingCar || pointerFree || photo.open || (document.pointerLockElement !== canvas && !(e.buttons & 1))) return;
   angles.y -= e.movementX * 0.002;
   angles.x = THREE.MathUtils.clamp(angles.x - e.movementY * 0.002, -Math.PI / 2, Math.PI / 2);
   camera.quaternion.setFromEuler(angles);
@@ -2809,7 +2812,13 @@ addEventListener("keydown", e => {
     return;
   }
   if(e.code==="KeyP" && !e.repeat){e.preventDefault();saveCameraImage();return;}
-  if (walking && e.code === "Space" && !e.repeat && jumpHeight === 0 && jumpSpeed === 0) jumpSpeed=5.15;
+  if (walking && freeWalking && e.code === "KeyE" && !e.repeat) {
+    if (drivingCar) { leaveCar(); return; }
+    const car = nearbyCar();
+    if (car) { enterCar(car); return; }
+  }
+  if (drivingCar && !flightKeys.has(e.code)) return;
+  if (!drivingCar && walking && e.code === "Space" && !e.repeat && jumpHeight === 0 && jumpSpeed === 0) jumpSpeed=5.15;
   if(game.active && e.code==="KeyM" && !e.repeat){game.toggleSound();return;}
   if (game.active && e.code === "KeyF") { e.preventDefault(); game.shoot(); return; }
   if (mission && e.code === "KeyR" && !e.repeat) { mission.interact(); invalidate(); return; }
@@ -2944,7 +2953,7 @@ function walkStep(dx,dz) {
 }
 function walkGround(x,z,foot,stepUp=0.24,stepDown=0.32,player=false,fromX,fromZ) {
   const faces = walkCells.get(cellKey(x,z));
-  if (!faces) return;
+  if (!faces) return player && freeWalking ? GROUND : undefined;
   let ground = -Infinity;
   for (const {tri,normal:n,bottom,top,supports,seat} of faces) {
     const rise=stepUp;
@@ -2953,6 +2962,7 @@ function walkGround(x,z,foot,stepUp=0.24,stepDown=0.32,player=false,fromX,fromZ)
     if (y > foot+rise || y < foot-stepDown || y <= ground) continue;
     if (tri.containsPoint(walkProbe.set(x,y,z))) ground = y;
   }
+  if (player && freeWalking) return Number.isFinite(ground) ? ground : GROUND;
   if (!Number.isFinite(ground)) return;
   if(player && ground<foot-0.02) {
     for(const {tri,normal:n,bottom,top} of faces) {
@@ -2995,6 +3005,51 @@ function walkGround(x,z,foot,stepUp=0.24,stepDown=0.32,player=false,fromX,fromZ)
     }
   }
   return ground;
+}
+const freeWalking = document.body.classList.contains("zombieonly");
+let drivingCar = null, drivingSpeed = 0;
+const carPoint = new THREE.Vector3();
+function nearbyCar() {
+  let nearestCar = null, distance = 3.25;
+  for (const car of driveableCars) {
+    if (!shown(car)) continue;
+    const d = car.getWorldPosition(carPoint).distanceTo(camera.position);
+    if (d < distance) { nearestCar = car; distance = d; }
+  }
+  return nearestCar;
+}
+function enterCar(car) {
+  drivingCar = car;
+  G.env.attach(car);
+  drivingSpeed = jumpHeight = jumpSpeed = 0;
+  pauseCameraInput();
+  drive(0);
+}
+function leaveCar() {
+  camera.position.copy(drivingCar.localToWorld(carPoint.set(0,1.65,1.55)));
+  angles.setFromQuaternion(camera.quaternion,"YXZ");
+  drivingCar = null; drivingSpeed = 0;
+  pauseCameraInput(); buildWalkGrid(); invalidate(true);
+}
+function drive(dt) {
+  const throttle = Number(keys.has("KeyW")) - Number(keys.has("KeyS"));
+  const steer = Number(keys.has("KeyA")) - Number(keys.has("KeyD"));
+  const target = throttle < 0 ? -5 : throttle * 12;
+  drivingSpeed += THREE.MathUtils.clamp(target-drivingSpeed,-10*dt,10*dt);
+  drivingCar.rotation.y += steer * THREE.MathUtils.clamp(drivingSpeed/4,-1,1) * 1.65 * dt;
+  drivingCar.translateX(drivingSpeed * dt);
+  camera.position.copy(drivingCar.localToWorld(carPoint.set(-5.4,2.7,0)));
+  camera.lookAt(drivingCar.localToWorld(carPoint.set(3.2,1.05,0)));
+  invalidate(true);
+}
+function updateCarHint() {
+  const hint = $("carHint");
+  const visible = freeWalking && walking && !pointerFree && (drivingCar || nearbyCar());
+  hint.hidden = !visible;
+  if (visible) {
+    const text = drivingCar ? "W/S kör och backar · A/D styr · E kliv ur" : "E · Sätt dig i bilen";
+    if (hint.textContent !== text) hint.textContent = text;
+  }
 }
 function moveFlight(dt) {
   velocity.set(keys.has("KeyD") - keys.has("KeyA"), 0, keys.has("KeyS") - keys.has("KeyW"));
@@ -3048,7 +3103,11 @@ controls.addEventListener("change", () => invalidate());
 
 // ---------- Start
 for (const k of ["shell", "inner", "roof", "upper"]) mergeStatic(G[k]);
-mergeStatic(G.env, new Set([G.trees, G.ut])); mergeStatic(G.trees); mergeStatic(G.ut); mergeStatic(K.room);
+const driveableCars = new Set();
+G.env.traverse(o => { if (o.name === "Parkerad bil") driveableCars.add(o); });
+mergeStatic(G.env, new Set([G.trees, G.ut, ...driveableCars])); mergeStatic(G.trees);
+for (const car of driveableCars) mergeStatic(car);
+mergeStatic(G.ut, driveableCars); mergeStatic(K.room);
 buildFurniture($("layout").value);
 { let k = ""; try { k = localStorage.getItem("hus3d-stadium") || ""; } catch {} setStage(KS.ALTS[k] ? k : ""); }   // köksstadiet som valdes sist
 scene.updateMatrixWorld(true);
@@ -3099,6 +3158,7 @@ renderer.domElement.addEventListener("pointerleave", () => { tip.style.display =
 // Strålen prövas bara mot nät: etiketterna är sprites, och en sprite utan kamera i strålen kastar ett fel som stoppar hela ritloopen.
 const crouchRay = new THREE.Raycaster(), UPV = new THREE.Vector3(0, 1, 0), crouchFrom = new THREE.Vector3();
 function crouchOffset() {
+  if (drivingCar) return 0;
   if (!crouchMeshes) { crouchMeshes = []; for (const g of [G.roof, upperCeiling, G.upper, G.inner, G.shell]) g.traverse(o => { if (o.isMesh) crouchMeshes.push(o); }); }
   const p = camera.position, feet = p.y - 1.65;
   crouchRay.set(crouchFrom.set(p.x, feet + 0.9, p.z), UPV); crouchRay.far = 0.9;
@@ -3117,11 +3177,13 @@ function fitNear() {
 }
 renderer.setAnimationLoop(() => {
   const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
+  updateCarHint();
   if (photo.open || (flying && (!document.hasFocus() || pointerFree))) {
     if (needsRender) { needsRender = false; fitNear(); renderer.render(scene, camera); }
     return;
   }
-  if (flying && (keys.size || walkVelocity.lengthSq())) moveFlight(dt);
+  if (drivingCar) drive(dt);
+  else if (flying && (keys.size || walkVelocity.lengthSq())) moveFlight(dt);
   if (walking && (jumpHeight || jumpSpeed)) {
     const base=camera.position.y-jumpHeight;
     let next=Math.max(0,jumpHeight+jumpSpeed*dt-6*dt*dt);
