@@ -207,8 +207,9 @@ import { RoomEnvironment } from "three/addons/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/BufferGeometryUtils.js";
 import { FILMS } from "./filmmanus.js";
 import { teamMission } from "./teamuppdrag.js";
+import { makeBus } from "./ul-buss.js";
 import { makeTourGround } from "./film-omgivning.js?v=p-skylt-2";
-import { zombieGame } from "./hus-zombie.js?bil=3";
+import { zombieGame } from "./hus-zombie.js?bil=4";
 import { buildKitchen, hallEntrance } from "./kok-modell.js";   // köket, hallen, WC och trappkorridoren (samma som i 3D köket)
 import { kitchenStages } from "./kok-stadier.js";               // stadierna A–G i köket och hallen (samma som i 3D köket)
 import { salInstructions } from "./hus-instruktioner.js?team=1";
@@ -2589,6 +2590,14 @@ function stopFlight() {
 if (document.body.classList.contains("zombieonly")) {
   G.env.add(makeTourGround({ THREE, HM, V2, GROUND, box, std, canvasTex, planarPlate,
     cars: G.ut.children.filter(o => o.name === "Parkerad bil"), includeTrees: false }));
+  const bus = new THREE.Group();
+  bus.name = "UL 102";
+  bus.userData.bus = true;
+  const body = makeBus({ THREE, HM, box, std, canvasTex });
+  body.rotation.y = Math.PI; // Samma framåtriktning (+X) som i körmodellen.
+  bus.add(body);
+  bus.position.set(10.5,GROUND+.03,33.2);
+  G.env.add(bus);
   const sign = document.createElement("canvas");
   sign.width = 768; sign.height = 320;
   const ctx = sign.getContext("2d");
@@ -3026,7 +3035,9 @@ function nearbyCar() {
   let nearestCar = null, distance = 3.25;
   for (const car of driveableCars) {
     if (!shown(car)) continue;
-    const d = car.getWorldPosition(carPoint).distanceTo(camera.position);
+    car.worldToLocal(carPoint.copy(camera.position));
+    if (car.userData.bus) carPoint.x -= THREE.MathUtils.clamp(carPoint.x,-5.4,5.4);
+    const d = carPoint.length();
     if (d < distance) { nearestCar = car; distance = d; }
   }
   return nearestCar;
@@ -3041,7 +3052,7 @@ function enterCar(car) {
   drive(0);
 }
 function leaveCar() {
-  camera.position.copy(drivingCar.localToWorld(carPoint.set(0,1.65,1.55)));
+  camera.position.copy(drivingCar.localToWorld(carPoint.set(drivingCar.userData.bus ? 4.5 : 0,1.65,drivingCar.userData.bus ? -2 : 1.55)));
   angles.setFromQuaternion(camera.quaternion,"YXZ");
   drivingCar = null; drivingSpeed = 0;
   game.showWeapon(true);
@@ -3054,7 +3065,7 @@ const buildingFootprints = [
 ];
 function hitsHouse(x,z,yaw) {
   const c=Math.cos(yaw), s=Math.sin(yaw), ac=Math.abs(c), as=Math.abs(s);
-  const length=2.12, width=.90;
+  const length=drivingCar.userData.bus ? 5.75 : 2.12, width=drivingCar.userData.bus ? 1.26 : .90;
   return buildingFootprints.some(([x0,x1,z0,z1]) => {
     const dx=x-(x0+x1)/2, dz=z-(z0+z1)/2, w=(x1-x0)/2, h=(z1-z0)/2;
     return Math.abs(dx)<=w+length*ac+width*as && Math.abs(dz)<=h+length*as+width*ac &&
@@ -3062,21 +3073,23 @@ function hitsHouse(x,z,yaw) {
   });
 }
 function updateDrivingCamera() {
-  const reach=5.6*Math.cos(carElevation);
+  const radius = drivingCar.userData.bus ? 11 : 5.6;
+  const height = drivingCar.userData.bus ? 2 : 1.1;
+  const reach=radius*Math.cos(carElevation);
   camera.position.copy(drivingCar.localToWorld(carPoint.set(-reach*Math.cos(carLookYaw),
-    1.1+5.6*Math.sin(carElevation), reach*Math.sin(carLookYaw))));
-  camera.lookAt(drivingCar.localToWorld(carPoint.set(0,1.1,0)));
+    height+radius*Math.sin(carElevation), reach*Math.sin(carLookYaw))));
+  camera.lookAt(drivingCar.localToWorld(carPoint.set(0,height,0)));
 }
 function drive(dt) {
   const throttle = Number(keys.has("KeyW")) - Number(keys.has("KeyS"));
   const steer = Number(keys.has("KeyA")) - Number(keys.has("KeyD"));
   const target = throttle < 0 ? -5 : throttle * 12;
   const braking = drivingSpeed * throttle < 0;
-  const accel = braking ? 10 : throttle ? 4.2 : 1.2 + .03*drivingSpeed**2;
+  const accel = braking ? 10 : throttle ? (drivingCar.userData.bus ? 2.2 : 4.2) : 1.2 + .03*drivingSpeed**2;
   drivingSpeed += THREE.MathUtils.clamp(target-drivingSpeed,-accel*dt,accel*dt);
   steering = THREE.MathUtils.damp(steering, steer * .52, 6, dt);
   const distance=drivingSpeed*dt, steps=Math.max(1,Math.ceil(Math.abs(distance)/.15));
-  const step=distance/steps, turn=step*Math.tan(steering)/2.73;
+  const step=distance/steps, turn=step*Math.tan(steering)/(drivingCar.userData.bus ? 7.15 : 2.73);
   for(let i=0;i<steps;i++) {
     const car=drivingCar, yaw=car.rotation.y, mid=yaw+turn/2;
     const x=car.position.x+step*Math.cos(mid), z=car.position.z-step*Math.sin(mid);
@@ -3092,7 +3105,7 @@ function updateCarHint() {
   const visible = freeWalking && walking && !pointerFree && (drivingCar || nearbyCar());
   hint.hidden = !visible;
   if (visible) {
-    const text = drivingCar ? "W/S kör och backar · A/D styr · Musen styr kameran · E kliv ur" : "E · Sätt dig i bilen";
+    const text = drivingCar ? "W/S kör och backar · A/D styr · Musen styr kameran · E kliv ur" : visible.userData?.bus ? "E · Kör bussen" : "E · Sätt dig i bilen";
     if (hint.textContent !== text) hint.textContent = text;
   }
 }
@@ -3149,7 +3162,7 @@ controls.addEventListener("change", () => invalidate());
 // ---------- Start
 for (const k of ["shell", "inner", "roof", "upper"]) mergeStatic(G[k]);
 const driveableCars = new Set();
-G.env.traverse(o => { if (o.name === "Parkerad bil") driveableCars.add(o); });
+G.env.traverse(o => { if (o.name === "Parkerad bil" || o.userData.bus) driveableCars.add(o); });
 mergeStatic(G.env, new Set([G.trees, G.ut, ...driveableCars])); mergeStatic(G.trees);
 for (const car of driveableCars) mergeStatic(car);
 mergeStatic(G.ut, driveableCars); mergeStatic(K.room);

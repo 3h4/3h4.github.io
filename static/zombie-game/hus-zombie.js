@@ -189,10 +189,10 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     for (let i = enemies.length - 1; i >= 0; i--) {
       const pos = enemies[i].group.position;
       const height = pos.y - car.position.y;
-      if (height > 1.45 || height + 1.66 < .25) continue;
+      if (height > (car.userData.bus ? 2.95 : 1.45) || height + 1.66 < .25) continue;
       const dx = pos.x - car.position.x, dz = pos.z - car.position.z;
-      const beyondEnd = Math.max(0, Math.abs(dx*c - dz*s) - 2.12);
-      const beyondSide = Math.max(0, Math.abs(dx*s + dz*c) - .9);
+      const beyondEnd = Math.max(0, Math.abs(dx*c - dz*s) - (car.userData.bus ? 5.75 : 2.12));
+      const beyondSide = Math.max(0, Math.abs(dx*s + dz*c) - (car.userData.bus ? 1.26 : .9));
       if (beyondEnd*beyondEnd + beyondSide*beyondSide <= .22**2) defeat(i);
     }
   }
