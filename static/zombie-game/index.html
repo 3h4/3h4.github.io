@@ -57,11 +57,13 @@
   body.film .panel, body.film .hint, body.film .tip { display: none !important; }
   /* fliken Zombiespel (#zombiespel): bara en startmeny, ingen panel */
   body.zombieonly .panel, body.zombieonly .hint { display: none !important; }
-  #houseSettings, #zmenu { display:none; }
-  body.zombieonly #houseSettings { display:block; position:fixed; z-index:6; top:12px; left:12px; padding:8px 14px; }
+  #houseActions, #zmenu { display:none; }
+  body.zombieonly #houseActions { display:flex; gap:6px; position:fixed; z-index:6; top:12px; left:12px; }
+  #houseActions .btn { padding:8px 14px; }
+  body:has(#gameHud:not([hidden])) #zPlay { display:none; }
   body.zombieonly #zmenu:not([hidden]) { display:block; position:fixed; z-index:5; left:12px; top:53px; width:min(310px,calc(100vw - 24px)); max-height:calc(100% - 65px); overflow:auto; background:var(--card); padding:15px; border:1px solid var(--line); border-radius:8px; }
   #zmenu h2 { font-size:17px; margin:0 0 8px; } #zmenu h3 { font-size:13px; margin:14px 0 4px; }
-  #zPlay { margin-top:14px; } body.zombieonly #leaveView { left:auto; right:12px; }
+  body.zombieonly #leaveView { left:auto; right:12px; }
   body.zombieonly #gameStats { top:55px; }
   body.film #leaveFilm, body.film .filmtitle { display: block; }
   body.film .caption { max-width: min(900px, calc(100% - 60px)); font-size: 17px; }
@@ -69,7 +71,7 @@
   #gameHud { position:fixed;inset:0;pointer-events:none;color:#fff;z-index:2; }
   #gameStats { position:absolute;left:16px;top:16px;padding:8px 14px;border-radius:6px;background:#17223bed; }
   #reticle { position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:22px monospace;text-shadow:0 1px 3px #17223b; }
-  body.zombieonly.film #houseSettings { display:none; }
+  body.zombieonly.film #houseActions { display:none; }
   body.zombieonly.film #leaveFilm { opacity:1; }
   #zmenu details { border-top:1px solid var(--line); padding:3px 0; }
   #zmenu summary { cursor:pointer; padding:9px 2px; font-size:14px; font-weight:600; }
@@ -157,8 +159,11 @@
 
 <dialog id="gameOver"><h2>Spelet är slut</h2><p id="gameResult"></p><button class="btn" id="again">Spela igen</button> <button class="btn" id="leaveGame">Till huset</button></dialog>
 <div class="tip" id="tip"></div>
-<button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Inställningar</button>
-<section id="zmenu" aria-label="Inställningar" hidden>
+<div id="houseActions">
+  <button id="houseSettings" class="btn" aria-expanded="false" aria-controls="zmenu">Meny</button>
+  <button id="zPlay" class="btn">Spela zombiespelet</button>
+</div>
+<section id="zmenu" aria-label="Meny" hidden>
   <h2>Vad vill du göra?</h2>
   <div id="activeTeam" hidden><span id="teamStatus" role="status"></span> <button class="btn" id="teamStop">Avsluta</button></div>
   <details name="houseMenu"><summary>Spela ett teamuppdrag</summary>
@@ -179,7 +184,6 @@
     <div class="actionList"><button id="zWalk" class="btn">Gå runt i huset</button><button id="zFly" class="btn">Flyg fritt</button><button id="zOverview" class="btn">Visa huset utifrån</button><button id="zGround" class="btn">Visa busshållplatsen och kyrkan</button></div>
   </details>
   <details name="houseMenu"><summary>Visa eller dölj delar av huset</summary><div id="houseLayers"></div></details>
-  <button id="zPlay" class="btn">Spela zombiespelet</button>
 </section>
 <div class="caption" id="caption"></div>
 <div class="filmtitle" id="filmtitle"></div>

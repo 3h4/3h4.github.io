@@ -52,7 +52,7 @@ export function teamMission({ THREE, scene, camera, team, tables, makeProp, hud,
     const label = j ? (carrying ? j.drop : j.pick) : "";
     const text = j ? (index+1) + "/" + jobs.length + " · " + label +
       (distance() <= 2.15 ? " · Tryck R" : " · " + Math.ceil(distance()) + " m")
-      : jobs.length ? "Uppdraget klart! Välj nästa team under Inställningar." : "Uppdraget kräver bord i salen.";
+      : jobs.length ? "Uppdraget klart! Välj nästa team i menyn." : "Uppdraget kräver bord i salen.";
     if (text !== lastText) hud.textContent = lastText = text;
   }
   function interact() {
