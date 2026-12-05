@@ -125,9 +125,9 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
       audio.resume().catch(()=>{});
     }catch{}
   }
-  function tone(from,to,length,volume,type,pan=0){
+  function tone(from,to,length,volume,type,pan=0,delay=0){
     if(!audio || muted || audio.state!=="running")return;
-    const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
+    const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+delay;
     osc.type=type;osc.frequency.setValueAtTime(from,t);osc.frequency.exponentialRampToValueAtTime(to,t+length);
     gain.gain.setValueAtTime(0.0001,t);gain.gain.exponentialRampToValueAtTime(volume,t+0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001,t+length);
@@ -143,6 +143,50 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
   function jumpSound() {
     tone(235,860,.16,.040,"square");
     tone(118,430,.18,.032,"triangle");
+  }
+  function presentationSound() {
+    // A rising, stereo arcade flourish as the player crosses the screen.
+    [330,440,554,740,988].forEach((pitch,i)=>{
+      tone(pitch,pitch*1.12,.21,.057,"triangle",(i-2)*.22,i*.063);
+      tone(pitch*2,pitch*2.02,.29,.017,"sine",(2-i)*.2,i*.063+.04);
+    });
+  }
+  let motor;
+  function updateBusSound(speed, throttle) {
+    if (!audio || muted || document.hidden || !document.hasFocus() || audio.state!=="running") {
+      stopBusSound();
+      return;
+    }
+    const now=audio.currentTime;
+    if (!motor) {
+      const osc=audio.createOscillator(), filter=audio.createBiquadFilter(), gain=audio.createGain();
+      osc.type="sawtooth";
+      filter.type="lowpass";
+      gain.gain.value=.0001;
+      osc.frequency.value=28;
+      osc.connect(filter);filter.connect(gain);gain.connect(audio.destination);
+      osc.onended=()=>{osc.disconnect();filter.disconnect();gain.disconnect();};
+      osc.start();
+      motor={osc,filter,gain};
+    }
+    const load=Math.abs(throttle), rpm=35+Math.abs(speed)*3+load*8;
+    motor.osc.frequency.setTargetAtTime(rpm,now,.13);
+    motor.filter.frequency.setTargetAtTime(rpm*(3+load),now,.18);
+    motor.gain.gain.setTargetAtTime(.052+.02*load,now,.08);
+  }
+  function stopBusSound() {
+    if (!motor) return;
+    motor.gain.gain.setTargetAtTime(.0001,audio.currentTime,.015);
+    motor.osc.stop(audio.currentTime+.08);
+    motor=null;
+  }
+  function busStartSound() {
+    tone(48,85,.19,.075,"sawtooth");
+    tone(44,95,.24,.055,"triangle",0,.14);
+  }
+  function busDoorSound() {
+    tone(590,205,.27,.029,"triangle");
+    tone(96,53,.08,.04,"triangle",0,.29);
   }
   function toggleSound(){muted=!muted;if(muted)audio?.suspend().catch(()=>{});else enableSound();display();}
   function start() {
@@ -246,5 +290,5 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     }
     if(!enemies.length && !remaining){wave++;remaining=Math.min(3+wave,12);spawnTimer=1.4;display();}
   }
-  return {get active(){return active;},start,stop,update,shoot,rebuild,enableSound,stepSound,jumpSound,toggleSound,showWeapon,hitWithCar};
+  return {get active(){return active;},start,stop,update,shoot,rebuild,enableSound,stepSound,jumpSound,presentationSound,busStartSound,busDoorSound,updateBusSound,stopBusSound,toggleSound,showWeapon,hitWithCar};
 }
