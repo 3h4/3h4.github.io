@@ -225,7 +225,7 @@ import { FILMS } from "./filmmanus.js";
 import { teamMission } from "./teamuppdrag.js";
 import { makeBus } from "./ul-buss.js?v=4";
 import { makeTourGround } from "./film-omgivning.js?v=kyrka-3";
-import { zombieGame } from "./hus-zombie.js?v=harmonic-audio-2";
+import { zombieGame } from "./hus-zombie.js?v=door-audio-1";
 import { buildKitchen, hallEntrance } from "./kok-modell.js";   // köket, hallen, WC och trappkorridoren (samma som i 3D köket)
 import { kitchenStages } from "./kok-stadier.js";               // stadierna A–G i köket och hallen (samma som i 3D köket)
 import { salInstructions } from "./hus-instruktioner.js?team=1";
@@ -2601,6 +2601,7 @@ function stopRoomTeam() {
   stopFilm(); setStage(stage); $("speed").value = speed;
 }
 function stopFlight() {
+  stageExit=null;
   if (drivingCar) leaveCar();
   $("carHint").hidden = true;
   if (!flying) return;
@@ -2896,7 +2897,7 @@ photo.addEventListener("close",()=>{
   if (flying) captureMouse();
 });
 addEventListener("keydown", e => {
-  if (!flying || partyViewer.open || photo.open || !$("zmenu").hidden) return;
+  if (!flying || stageExit || partyViewer.open || photo.open || !$("zmenu").hidden) return;
   if (e.code === "Escape") { releaseMouse(); return; }
   if (pointerFree) return;
   if (e.metaKey) {
@@ -2909,7 +2910,7 @@ addEventListener("keydown", e => {
     if (nearStage()) { projectAction.click(); return; }
     if (drivingCar) { leaveCar(); return; }
     const car = nearbyCar();
-    if (car === routeBus) {
+    if (car && car === routeBus) {
       const action = busAction();
       if (action === "drive") { busDoorsOpen = false; enterCar(car); }
       if (action === "door") { busDoorsOpen = !busDoorsOpen; game.busDoorSound(); }
@@ -2954,6 +2955,7 @@ addEventListener("keydown", e => {
     if (!pair && !closetDoorPair.isOpen && closetInterior.containsPoint(camera.position)) pair=closetDoorPair;
     if (pair) {
       pair.isOpen = !pair.isOpen;
+      game.houseDoorSound(pair.isOpen);
       swingingDoors.set(pair,{time:0,from:pair.leaves.map(({leaf})=>leaf.rotation.y)});
       invalidate(true);
     }
@@ -3132,6 +3134,7 @@ const partyViewer = $("partyViewer"), projectAction = $("projectAction");
 const welcomeLoop = document.createElement("video");
 welcomeLoop.muted = welcomeLoop.loop = welcomeLoop.playsInline = true;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let stageExit = null;
 let deckFrame, normalExposure, projectorOn = false, projectorProgress = 0;
 function animateProjection(dt) {
   const change = reducedMotion.matches ? 1 : dt / 1.65;
@@ -3203,12 +3206,35 @@ partyViewer.addEventListener("close", () => {
   deckFrame?.remove();
   deckFrame = null;
   stopProjection();
+  pauseCameraInput();
+  jumpHeight = jumpSpeed = 0;
+  const x = screenRig.position.x, z = screenRig.position.z;
+  // Find clear floor directly in front of the stage in the current furniture layout.
+  for (const distance of [2.05, 1.65, 1.25, .95]) {
+    const floor = walkGround(x,z+distance,0,.22,.35,true);
+    if (floor === undefined) continue;
+    stageExit = {elapsed:0, x, z, distance, floor};
+    break;
+  }
   captureMouse();
 });
 addEventListener("message", event => {
   if (partyViewer.open && event.origin === location.origin && event.source === deckFrame?.contentWindow &&
       event.data === "party-finished") partyViewer.close();
 });
+function animateStageExit(dt) {
+  const exit = stageExit;
+  exit.elapsed += dt;
+  const t = reducedMotion.matches ? 1 : Math.min(exit.elapsed/.68,1);
+  const travel = 1-(1-t)**2;
+  const arc = 4*t*(1-t);
+  camera.position.set(exit.x,1.65+STAGE_H*(1-t)+exit.floor*t+.52*arc,
+    exit.z+.12+(exit.distance-.12)*travel);
+  angles.set(.12*arc,0,.036*arc,"YXZ");
+  camera.quaternion.setFromEuler(angles);
+  if (t===1) { stageExit=null; game.stepSound(false); }
+  invalidate();
+}
 function updateProjector(dt) {
   if (screenRig.visible) animateProjection(dt);
   projectAction.hidden = !nearStage() || partyViewer.open || !$("zmenu").hidden;
@@ -3473,6 +3499,11 @@ renderer.setAnimationLoop(() => {
   if (partyViewer.open) return;
   animateBusDoors(dt);
   updateProjector(dt);
+  if (stageExit && walking) {
+    animateStageExit(dt);
+    fitNear(); renderer.render(scene,camera);
+    return;
+  }
   updateCarHint();
   if (photo.open || (flying && (!document.hasFocus() || pointerFree))) {
     if (needsRender) { needsRender = false; fitNear(); renderer.render(scene, camera); }

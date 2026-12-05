@@ -218,6 +218,17 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     }
     tone(note(-12),note(-24),.32,.08,"triangle",0,.18);
   }
+  function houseDoorSound(open) {
+    if (open) {
+      rustle(2300,850,.065,.11);
+      tone(185,278,.22,.036,"triangle",0,.055);
+      rustle(680,370,.23,.043,0,.06);
+    } else {
+      tone(250,173,.19,.03,"triangle");
+      tone(108,53,.14,.12,"sine",0,.32);
+      rustle(2400,820,.07,.12,0,.36);
+    }
+  }
   function busDoorSound() {
     rustle(3100,850,.40,.115,.12);
     tone(105,65,.09,.065,"triangle",.12,.36);
@@ -329,5 +340,5 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     }
     if(!enemies.length && !remaining){wave++;remaining=Math.min(3+wave,12);spawnTimer=1.4;display();}
   }
-  return {get active(){return active;},start,stop,update,shoot,rebuild,enableSound,stepSound,jumpSound,presentationSound,busStartSound,busDoorSound,updateBusSound,stopBusSound,setSound,showWeapon,hitWithCar};
+  return {get active(){return active;},start,stop,update,shoot,rebuild,enableSound,stepSound,jumpSound,presentationSound,busStartSound,busDoorSound,houseDoorSound,updateBusSound,stopBusSound,setSound,showWeapon,hitWithCar};
 }
