@@ -126,31 +126,59 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
       audio.resume().catch(()=>{});
     }catch{}
   }
-  function tone(from,to,length,volume,type,pan=0,delay=0){
-    if(!audio || muted || audio.state!=="running")return;
-    const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+delay;
-    osc.type=type;osc.frequency.setValueAtTime(from,t);osc.frequency.exponentialRampToValueAtTime(to,t+length);
-    gain.gain.setValueAtTime(0.0001,t);gain.gain.exponentialRampToValueAtTime(volume,t+0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001,t+length);
-    osc.connect(gain);
+  // D major pentatonic. Environmental sounds leave the upper register for melodic cues.
+  const D3=146.8324, note=semitones=>D3*2**(semitones/12);
+  function playVoice(source,output,start,length,level,pan,attack=.009) {
+    const gain=audio.createGain(), end=start+length;
+    gain.gain.setValueAtTime(0,start);
+    gain.gain.linearRampToValueAtTime(level,start+attack);
+    gain.gain.exponentialRampToValueAtTime(level*.002,end);
+    output.connect(gain);
     const stereo=audio.createStereoPanner?.();
     if(stereo){stereo.pan.value=pan;gain.connect(stereo);stereo.connect(master);}else gain.connect(master);
-    osc.onended=()=>{osc.disconnect();gain.disconnect();stereo?.disconnect();};
-    osc.start(t);osc.stop(t+length);
+    source.onended=()=>{source.disconnect();output.disconnect();gain.disconnect();stereo?.disconnect();};
+    source.start(start);source.stop(end);
+  }
+  function tone(from,to,length,level,type,pan=0,delay=0){
+    if(!audio || muted || audio.state!=="running")return;
+    const osc=audio.createOscillator(), t=audio.currentTime+delay;
+    osc.type=type;
+    osc.frequency.setValueAtTime(from,t);
+    osc.frequency.exponentialRampToValueAtTime(to,t+length*.62);
+    playVoice(osc,osc,t,length,level,pan);
+  }
+  let noiseBuffer;
+  function rustle(from,to,length,level,pan=0,delay=0) {
+    if(!audio || muted || audio.state!=="running")return;
+    if (!noiseBuffer) {
+      noiseBuffer=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);
+      const samples=noiseBuffer.getChannelData(0);
+      for(let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1;
+    }
+    const source=audio.createBufferSource(), filter=audio.createBiquadFilter(), t=audio.currentTime+delay;
+    source.buffer=noiseBuffer;
+    source.playbackRate.value=.93+Math.random()*.14;
+    filter.type="bandpass";filter.Q.value=.75;
+    filter.frequency.setValueAtTime(from,t);filter.frequency.exponentialRampToValueAtTime(to,t+length);
+    source.connect(filter);
+    playVoice(source,filter,t,length,level,pan,.012);
   }
   function stepSound(left) {
-    tone(left ? 136 : 151,52,.065,.045,"triangle",left ? -.12 : .12);
+    const pan=left ? -.12 : .12;
+    tone(left ? D3 : note(2),note(-12),.095,.071,"sine",pan);
+    rustle(1250,440,.115,.083,pan,.012);
   }
   function jumpSound() {
-    tone(235,860,.16,.040,"square");
-    tone(118,430,.18,.032,"triangle");
+    tone(note(7),note(19),.19,.065,"triangle");
+    tone(note(19),note(26),.125,.025,"sine",.08,.085);
   }
   function presentationSound() {
-    // A rising, stereo arcade flourish as the player crosses the screen.
-    [330,440,554,740,988].forEach((pitch,i)=>{
-      tone(pitch,pitch*1.12,.21,.057,"triangle",(i-2)*.22,i*.063);
-      tone(pitch*2,pitch*2.02,.29,.017,"sine",(2-i)*.2,i*.063+.04);
-    });
+    for (const [i,interval] of [7,12,16,19,21,24].entries()) {
+      const pitch=note(interval), pan=(i-2.5)*.11, delay=i*.073;
+      tone(pitch,pitch,i===5 ? .68 : .27,.083,"triangle",pan,delay);
+      tone(pitch*2,pitch*2,.24,.018,"sine",-pan,delay+.025);
+      tone(pitch,pitch,.32,.017,"sine",-pan,delay+.155);
+    }
   }
   let motor;
   function updateBusSound(speed, throttle) {
@@ -161,7 +189,9 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     const now=audio.currentTime;
     if (!motor) {
       const osc=audio.createOscillator(), filter=audio.createBiquadFilter(), gain=audio.createGain();
-      osc.type="sawtooth";
+      // Uneven firing pulses give the engine body on small speakers.
+      osc.setPeriodicWave(audio.createPeriodicWave(new Float32Array(9),
+        new Float32Array([0,.72,.44,.28,.09,.16,.05,.07,.03])));
       filter.type="lowpass";
       gain.gain.value=.0001;
       osc.frequency.value=28;
@@ -170,10 +200,10 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
       osc.start();
       motor={osc,filter,gain};
     }
-    const load=Math.abs(throttle), rpm=35+Math.abs(speed)*3+load*8;
+    const load=Math.abs(throttle), rpm=note(-24)+Math.abs(speed)*2.8+load*7;
     motor.osc.frequency.setTargetAtTime(rpm,now,.13);
-    motor.filter.frequency.setTargetAtTime(rpm*(3+load),now,.18);
-    motor.gain.gain.setTargetAtTime(.052+.02*load,now,.08);
+    motor.filter.frequency.setTargetAtTime(rpm*(4+load*2),now,.18);
+    motor.gain.gain.setTargetAtTime(.066+.023*load,now,.08);
   }
   function stopBusSound() {
     if (!motor) return;
@@ -182,12 +212,15 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     motor=null;
   }
   function busStartSound() {
-    tone(48,85,.19,.075,"sawtooth");
-    tone(44,95,.24,.055,"triangle",0,.14);
+    for(let i=0;i<3;i++) {
+      tone(65+i*6,42+i*5,.085,.072,"triangle",0,i*.072);
+      rustle(620,220,.072,.062,0,i*.072);
+    }
+    tone(note(-12),note(-24),.32,.08,"triangle",0,.18);
   }
   function busDoorSound() {
-    tone(590,205,.27,.029,"triangle");
-    tone(96,53,.08,.04,"triangle",0,.29);
+    rustle(3100,850,.40,.115,.12);
+    tone(105,65,.09,.065,"triangle",.12,.36);
   }
   function setSound(level, silent) {
     volume=level;
