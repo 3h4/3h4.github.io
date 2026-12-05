@@ -119,6 +119,7 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
   }
   let audio,muted=false,voiceTimer=0;
   function enableSound(){
+    if(muted)return;
     try{
       audio ||= new (window.AudioContext || window.webkitAudioContext)();
       audio.resume().catch(()=>{});
@@ -135,6 +136,13 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     if(stereo){stereo.pan.value=pan;gain.connect(stereo);stereo.connect(audio.destination);}else gain.connect(audio.destination);
     osc.onended=()=>{osc.disconnect();gain.disconnect();stereo?.disconnect();};
     osc.start(t);osc.stop(t+length);
+  }
+  function stepSound(left) {
+    tone(left ? 136 : 151,52,.065,.045,"triangle",left ? -.12 : .12);
+  }
+  function jumpSound() {
+    tone(235,860,.16,.040,"square");
+    tone(118,430,.18,.032,"triangle");
   }
   function toggleSound(){muted=!muted;if(muted)audio?.suspend().catch(()=>{});else enableSound();display();}
   function start() {
@@ -238,5 +246,5 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     }
     if(!enemies.length && !remaining){wave++;remaining=Math.min(3+wave,12);spawnTimer=1.4;display();}
   }
-  return {get active(){return active;},start,stop,update,shoot,rebuild,toggleSound,showWeapon,hitWithCar};
+  return {get active(){return active;},start,stop,update,shoot,rebuild,enableSound,stepSound,jumpSound,toggleSound,showWeapon,hitWithCar};
 }

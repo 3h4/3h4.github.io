@@ -36,7 +36,15 @@ export function makeTourGround({ THREE, HM, V2, GROUND: gy, box, std, canvasTex,
   const [eastX,eastZ] = fromPhoto(1040,257);
   church.position.set(towerX,gy,towerZ); church.rotation.y = Math.atan2(-(eastZ-towerZ),eastX-towerX);
   env.add(church);
-  const brick = std(0x9c5c45), slate = std(0x47494b), recess = std(0x51433b);
+  const masonry = canvasTex(512,256,(g,w,h) => {
+    g.fillStyle="#a17c68"; g.fillRect(0,0,w,h);
+    for(let row=0; row<32; row++) for(let col=-1; col<24; col++) {
+      const tone=(row*37+col*13)%11;
+      g.fillStyle=`hsl(${14+tone/3} 35% ${37+tone}%)`;
+      g.fillRect((col+(row%2)*.5)*w/24,row*8,w/24-1,7);
+    }
+  },1,1);
+  const brick = std(0xffffff,{map:masonry}), slate = std(0x47494b), recess = std(0x51433b);
   const length = Math.hypot(eastX-towerX, eastZ-towerZ);
   box(church,1.8,0,-3.6,length,6.1,3.6,brick);
   for (const z of [-3.9,3.9])
@@ -44,8 +52,40 @@ export function makeTourGround({ THREE, HM, V2, GROUND: gy, box, std, canvasTex,
   box(church,-2.8,0,-2.8,2.8,10.8,2.8,brick);
   const spire = new THREE.Mesh(new THREE.ConeGeometry(4.3,8.2,4),slate);
   spire.rotation.y=Math.PI/4; spire.position.y=14.9; church.add(spire);
-  for (const x of [5,8,11,14,17]) for (const z of [-3.61,3.61])
-    box(church,x-.28,2,z-.025,x+.28,4.9,z+.025,recess);
+  const stone=std(0xa69b88), frame=std(0xb88b70), pane=std(0x43575b);
+  function arch(width,height,material,x,y,z,yaw) {
+    const shape=new THREE.Shape(), r=width/2;
+    shape.moveTo(-r,0); shape.lineTo(r,0); shape.lineTo(r,height-r);
+    shape.quadraticCurveTo(r,height-.2*r,0,height);
+    shape.quadraticCurveTo(-r,height-.2*r,-r,height-r);
+    shape.closePath();
+    const mesh=new THREE.Mesh(new THREE.ShapeGeometry(shape),material);
+    mesh.position.set(x,y,z); mesh.rotation.y=yaw; church.add(mesh);
+  }
+  box(church,1.8,0,-3.69,length,.42,3.69,stone);
+  box(church,-2.89,0,-2.89,2.89,.48,2.89,stone);
+  for (const side of [-1,1]) {
+    const yaw=side===1 ? 0 : Math.PI;
+    for(let x=4.8;x<length-1;x+=3.4) {
+      arch(1.38,3.85,frame,x,1.42,side*3.615,yaw);
+      arch(1.08,3.52,pane,x,1.55,side*3.635,yaw);
+      const z=side*3.65;
+      box(church,x-.034,1.55,z-.018,x+.034,4.77,z+.018,stone);
+      box(church,x-.48,3.16,z-.018,x+.48,3.23,z+.018,stone);
+      box(church,x-.75,1.32,z-.13,x+.75,1.48,z+.13,stone);
+    }
+    for (const x of [-.78,.78]) {
+      arch(.97,2.12,frame,x,7.63,side*2.82,yaw);
+      arch(.75,1.89,recess,x,7.72,side*2.84,yaw);
+      for(let y=7.85;y<9.1;y+=.22) box(church,x-.33,y,side*2.86-.025,x+.33,y+.07,side*2.86+.025,slate);
+    }
+  }
+  arch(2.12,3.18,frame,-2.82,.16,0,-Math.PI/2);
+  arch(1.70,2.92,recess,-2.84,.17,0,-Math.PI/2);
+  box(church,-3.26,.02,-1.2,-2.8,.17,1.2,stone);
+  for(const y of [6.9,10.48]) box(church,-2.89,y,-2.89,2.89,y+.17,2.89,frame);
+  box(church,-.038,18.64,-.038,.038,19.7,.038,slate);
+  box(church,-.3,19.28,-.038,.3,19.34,.038,slate);
   for (const [i, [u, v]] of [[597,377],[625,409]].entries()) {
     if (!cars[i]) continue;
     const car = cars[i].clone(), [x,z] = onLot(u,v);
