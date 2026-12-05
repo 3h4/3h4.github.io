@@ -220,7 +220,7 @@ import { FILMS } from "./filmmanus.js";
 import { teamMission } from "./teamuppdrag.js";
 import { makeBus } from "./ul-buss.js?v=4";
 import { makeTourGround } from "./film-omgivning.js?v=kyrka-3";
-import { zombieGame } from "./hus-zombie.js?v=movement-audio";
+import { zombieGame } from "./hus-zombie.js?v=bus-portal-audio";
 import { buildKitchen, hallEntrance } from "./kok-modell.js";   // köket, hallen, WC och trappkorridoren (samma som i 3D köket)
 import { kitchenStages } from "./kok-stadier.js";               // stadierna A–G i köket och hallen (samma som i 3D köket)
 import { salInstructions } from "./hus-instruktioner.js?team=1";
@@ -2883,16 +2883,16 @@ addEventListener("keydown", e => {
     if (car === routeBus) {
       const action = busAction();
       if (action === "drive") { busDoorsOpen = false; enterCar(car); }
-      if (action === "door") busDoorsOpen = !busDoorsOpen;
+      if (action === "door") { busDoorsOpen = !busDoorsOpen; game.busDoorSound(); }
       return;
     }
     if (car) { enterCar(car); return; }
   }
+  if(walking && e.code==="KeyM" && !e.repeat){game.toggleSound();return;}
   if (drivingCar && !flightKeys.has(e.code)) return;
   if (!drivingCar && walking && e.code === "Space" && !e.repeat && jumpHeight === 0 && jumpSpeed === 0) {
     jumpSpeed=5.15; strideProgress=0; game.jumpSound();
   }
-  if(walking && e.code==="KeyM" && !e.repeat){game.toggleSound();return;}
   if (game.active && e.code === "KeyF") { e.preventDefault(); game.shoot(); return; }
   if (mission && e.code === "KeyR" && !e.repeat) { mission.interact(); invalidate(); return; }
   if (e.code === "KeyE" && !e.repeat) {
@@ -2939,7 +2939,8 @@ function pauseCameraInput() {
   keys.clear();
   walkVelocity.set(0,0,0);
 }
-addEventListener("blur", pauseCameraInput);
+addEventListener("blur", () => { pauseCameraInput(); game.stopBusSound(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) game.stopBusSound(); });
 document.addEventListener("visibilitychange", () => { if(document.hidden) pauseCameraInput(); });
 // Enmetersrutor begränsar gångtesterna till modellens ytor nära fötterna.
 const walkCells = new Map(), walkProbe = new THREE.Vector3(), nearest = new THREE.Vector3();
@@ -3147,6 +3148,7 @@ function stopProjection() {
 }
 function enterPresentation() {
   if (partyViewer.open || !projectorOn || !nearStage()) return;
+  game.presentationSound();
   releaseMouse();
   welcomeLoop.pause();
   partyViewer.showModal();
@@ -3220,6 +3222,7 @@ function animateBusDoors(dt) {
 }
 function enterCar(car) {
   drivingCar = car;
+  if (car.userData.bus) game.busStartSound();
   game.showWeapon(false);
   carLookYaw = steering = 0; carElevation = .30;
   G.env.attach(car);
@@ -3230,6 +3233,7 @@ function enterCar(car) {
 function leaveCar() {
   camera.position.copy(drivingCar.localToWorld(carPoint.set(drivingCar.userData.bus ? 4.5 : 0,1.65,drivingCar.userData.bus ? 2.45 : 1.55)));
   angles.setFromQuaternion(camera.quaternion,"YXZ");
+  game.stopBusSound();
   drivingCar = null; drivingSpeed = 0;
   game.showWeapon(true);
   pauseCameraInput(); buildWalkGrid(); invalidate(true);
@@ -3276,6 +3280,7 @@ function drive(dt) {
     if (step !== 0) game.hitWithCar(car);
   }
   if (drivingCar === routeBus) {
+    game.updateBusSound(drivingSpeed,throttle);
     for (const {pivot,rolling,front} of busWheels) {
       rolling.rotation.z += travelled / .5;
       if (front) pivot.rotation.y = steering;
