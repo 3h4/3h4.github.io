@@ -117,11 +117,12 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     makeEnemy(pool[Math.floor(Math.random()*pool.length)]);
     return true;
   }
-  let audio,muted=false,voiceTimer=0;
+  let audio,master,volume=1,muted=false,voiceTimer=0;
   function enableSound(){
     if(muted)return;
     try{
       audio ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (!master) { master=audio.createGain(); master.gain.value=volume; master.connect(audio.destination); }
       audio.resume().catch(()=>{});
     }catch{}
   }
@@ -133,7 +134,7 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     gain.gain.exponentialRampToValueAtTime(0.0001,t+length);
     osc.connect(gain);
     const stereo=audio.createStereoPanner?.();
-    if(stereo){stereo.pan.value=pan;gain.connect(stereo);stereo.connect(audio.destination);}else gain.connect(audio.destination);
+    if(stereo){stereo.pan.value=pan;gain.connect(stereo);stereo.connect(master);}else gain.connect(master);
     osc.onended=()=>{osc.disconnect();gain.disconnect();stereo?.disconnect();};
     osc.start(t);osc.stop(t+length);
   }
@@ -164,7 +165,7 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
       filter.type="lowpass";
       gain.gain.value=.0001;
       osc.frequency.value=28;
-      osc.connect(filter);filter.connect(gain);gain.connect(audio.destination);
+      osc.connect(filter);filter.connect(gain);gain.connect(master);
       osc.onended=()=>{osc.disconnect();filter.disconnect();gain.disconnect();};
       osc.start();
       motor={osc,filter,gain};
@@ -188,7 +189,12 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     tone(590,205,.27,.029,"triangle");
     tone(96,53,.08,.04,"triangle",0,.29);
   }
-  function toggleSound(){muted=!muted;if(muted)audio?.suspend().catch(()=>{});else enableSound();display();}
+  function setSound(level, silent) {
+    volume=level;
+    muted=silent;
+    if (master) master.gain.setTargetAtTime(silent ? 0 : level,audio.currentTime,.015);
+    display();
+  }
   function start() {
     if(!muted)enableSound();voiceTimer=1;
     makeGrid(2.97,14,0); const start=nearest(2.97,14.0,0);
@@ -290,5 +296,5 @@ export function zombieGame(T, scene, camera, ground, emitterClearance, leave) {
     }
     if(!enemies.length && !remaining){wave++;remaining=Math.min(3+wave,12);spawnTimer=1.4;display();}
   }
-  return {get active(){return active;},start,stop,update,shoot,rebuild,enableSound,stepSound,jumpSound,presentationSound,busStartSound,busDoorSound,updateBusSound,stopBusSound,toggleSound,showWeapon,hitWithCar};
+  return {get active(){return active;},start,stop,update,shoot,rebuild,enableSound,stepSound,jumpSound,presentationSound,busStartSound,busDoorSound,updateBusSound,stopBusSound,setSound,showWeapon,hitWithCar};
 }

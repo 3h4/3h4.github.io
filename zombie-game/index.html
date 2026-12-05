@@ -181,6 +181,11 @@
 <section id="zmenu" aria-label="Meny" hidden>
   <h2>Vad vill du göra?</h2>
   <button class="btn" id="busStart">Start</button> <span>Ta bussen till bygdegården</span>
+  <details name="houseMenu"><summary>Ljud</summary>
+    <label class="check"><input type="checkbox" id="soundEnabled" checked> Ljud på</label>
+    <label for="soundVolume">Volym</label>
+    <div class="cut"><input id="soundVolume" type="range" min="0" max="100" value="100"><output for="soundVolume" id="soundPercent">100 %</output></div>
+  </details>
   <h3>Teamens instruktionsfilmer</h3>
   <div class="actionList" id="teamInstructions"></div>
   <div id="activeTeam" hidden><span id="teamStatus" role="status"></span> <button class="btn" id="teamStop">Avsluta</button></div>
@@ -220,7 +225,7 @@ import { FILMS } from "./filmmanus.js";
 import { teamMission } from "./teamuppdrag.js";
 import { makeBus } from "./ul-buss.js?v=4";
 import { makeTourGround } from "./film-omgivning.js?v=kyrka-3";
-import { zombieGame } from "./hus-zombie.js?v=bus-portal-audio";
+import { zombieGame } from "./hus-zombie.js?v=menu-audio-1";
 import { buildKitchen, hallEntrance } from "./kok-modell.js";   // köket, hallen, WC och trappkorridoren (samma som i 3D köket)
 import { kitchenStages } from "./kok-stadier.js";               // stadierna A–G i köket och hallen (samma som i 3D köket)
 import { salInstructions } from "./hus-instruktioner.js?team=1";
@@ -2102,10 +2107,13 @@ function stopRecording() { if (recorder && recorder.state !== "inactive") record
 $("rec").onclick = () => recorder ? stopFilm() : startRecording();
 // ---------- Instruktionsfilmerna med röst (ca 1 minut var): manus i filmmanus.js, rösten i ljud/film/ (gor-rost.mjs)
 // Kameran flyger längs nyckelbilderna, dörrarna öppnas när kameran eller någon person kommer nära, rösten läser bildtexten.
-let cine = null, audioCtx, audioDest, narrator;
+let cine = null, audioCtx, audioDest, narrationGain, narrator;
 function audioGraph() {
   if (!audioCtx) {
     audioCtx = new AudioContext();
+    narrationGain = audioCtx.createGain();
+    narrationGain.gain.value = playbackLevel();
+    narrationGain.connect(audioCtx.destination);
     audioDest = audioCtx.createMediaStreamDestination();
   }
   return audioCtx.resume();
@@ -2432,15 +2440,16 @@ function cineTick(raw) {
     captionStep = [0, s.head, s.caption ?? s.say]; showCaption();
     stopNarrator();
     if (c.systemVoice) {
-      if (window.speechSynthesis) {
+      if (window.speechSynthesis && playbackLevel() > 0) {
         const utterance = new SpeechSynthesisUtterance(s.say);
+        utterance.volume = playbackLevel();
         utterance.lang = "sv-SE";
         window.speechSynthesis.speak(utterance);
       }
     } else {
     narrator = audioCtx.createBufferSource();
     narrator.buffer = s.buffer;
-    narrator.connect(audioCtx.destination);
+    narrator.connect(narrationGain);
     narrator.connect(audioDest);
     narrator.start(0, Math.min(Math.max(0, T - s.t0), s.buffer.duration));
     }
@@ -2496,6 +2505,26 @@ const game=zombieGame(THREE,scene,camera,walkGround,emitterClearance,() => {
   stopFlight();
   goView("Hallen", true);
 });
+const soundEnabled = $("soundEnabled"), soundVolume = $("soundVolume");
+try {
+  const saved = JSON.parse(localStorage.getItem("bygdegarden.sound"));
+  if (Number.isFinite(saved?.volume)) soundVolume.value = saved.volume;
+  soundEnabled.checked = saved?.enabled !== false;
+} catch {}
+function playbackLevel() { return soundEnabled.checked ? soundVolume.valueAsNumber / 100 : 0; }
+function applySound() {
+  game.setSound(soundVolume.valueAsNumber / 100, !soundEnabled.checked);
+  $("soundPercent").value = soundVolume.value + " %";
+  if (narrationGain) narrationGain.gain.setTargetAtTime(playbackLevel(),audioCtx.currentTime,.015);
+  if (!playbackLevel() && cine?.systemVoice) window.speechSynthesis?.cancel();
+}
+function changeSound() {
+  applySound();
+  if (playbackLevel()) game.enableSound();
+  try { localStorage.setItem("bygdegarden.sound", JSON.stringify({volume:soundVolume.valueAsNumber,enabled:soundEnabled.checked})); } catch {}
+}
+soundVolume.oninput = soundEnabled.onchange = changeSound;
+applySound();
 const gameDoors = new Map();
 const flightPoseKey = "hus3d.flygläge:" + location.hash;
 function saveFlightPose() {
@@ -2888,7 +2917,7 @@ addEventListener("keydown", e => {
     }
     if (car) { enterCar(car); return; }
   }
-  if(walking && e.code==="KeyM" && !e.repeat){game.toggleSound();return;}
+  if(walking && e.code==="KeyM" && !e.repeat){soundEnabled.checked=!soundEnabled.checked;changeSound();return;}
   if (drivingCar && !flightKeys.has(e.code)) return;
   if (!drivingCar && walking && e.code === "Space" && !e.repeat && jumpHeight === 0 && jumpSpeed === 0) {
     jumpSpeed=5.15; strideProgress=0; game.jumpSound();
